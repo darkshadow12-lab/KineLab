@@ -616,7 +616,7 @@ function swimGroupMetrics(g) {
     v: meanOf(c.map(x => x.v)), rate: meanOf(c.map(x => x.rate)), sl: meanOf(c.map(x => x.sl)), si: meanOf(c.map(x => x.si)),
     ivv: meanOf(c.map(x => x.ivv)), dur: meanOf(c.map(x => x.dur)),
     // vuruş/nefes yalnızca fazları işaretlenmiş döngülerden (yalnızca başı işaretli döngü 0 sayılmasın)
-    kicks: meanOf(c.filter(x => x.phases.some(isFinite) || x.kicks).map(x => x.kicks)), breaths: meanOf(c.filter(x => x.phases.some(isFinite) || x.breaths).map(x => x.breaths)),
+    kicks: meanOf(c.filter(x => x.kicks > 0).map(x => x.kicks)), breaths: meanOf(c.filter(x => x.breaths > 0 || x.phases.filter(isFinite).length >= 2).map(x => x.breaths)),
     n: c.length,
   };
   g.A.segs.forEach(([nm], i) => { m['ph' + i] = meanOf(c.map(x => (x.phases[i] / x.dur) * 100)); m['pd' + i] = meanOf(c.map(x => x.phases[i])); });
