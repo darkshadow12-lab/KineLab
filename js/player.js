@@ -165,7 +165,7 @@ class Player {
     if (!ok || !v.videoWidth) {
       this.app.setStatus('');
       this.unload();
-      this.app.alert('Video açılamadı', `<p><b>${escapeHtml(file.name)}</b> bu tarayıcıda çözülemiyor.</p><p>Desteklenen biçimler: MP4 (H.264/HEVC), MOV, M4V, WEBM. AVI/WMV/MPG gibi dosyaları önce QuickTime Player (Dosya ▸ Dışa Aktar) veya HandBrake ile MP4'e çevir.</p>`);
+      this.app.alert('Video açılamadı', `<p><b>${escapeHtml(file.name)}</b> bu tarayıcıda çözülemiyor.</p><p>Desteklenen biçimler: MP4 (H.264/HEVC), MOV, M4V, WEBM. AVI/WMV/MPG gibi dosyaları önce QuickTime Player (Dosya ▸ Dışa Aktar) veya HandBrake ile MP4'e çevir.</p><p class="muted small">Video normalde açılıyorsa ve birkaç büyük (4K) videoyu art arda açtıktan sonra açılmadıysa: sayfayı yenile (⌘R) ve tekrar dene; analizlerin otomatik kayıttan geri gelir.${v.error ? ` (hata kodu ${v.error.code})` : ''}</p>`);
       return;
     }
     this.vw = v.videoWidth; this.vh = v.videoHeight;
