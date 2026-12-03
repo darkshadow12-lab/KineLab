@@ -1,0 +1,65 @@
+# KineLab — Video Hareket Analizi (Mac)
+
+Kinovea'nın özelliklerini temel alan, Apple M işlemcili Mac'lerde tarayıcıda çalışan, internet gerektirmeyen video analiz aracı.
+Kurulum gerekmez; videolar bilgisayarından dışarı çıkmaz.
+
+## Açma
+- `index.html` dosyasına çift tıkla (Safari veya Chrome'da açılır), **ya da**
+- `KineLab.app`'a çift tıkla. Dock'a sürükleyip kalıcı olarak ekleyebilirsin.
+- Klasörü taşıyacaksan `KineLab.app`'ı aynı klasörde tut (başlatıcı yanındaki `index.html`'i açar).
+
+En iyi sonuç için **Chrome** önerilir (video dışa aktarma ve kısayollar en sorunsuz orada).
+
+## Özellikler
+| Kinovea özelliği | KineLab'da |
+|---|---|
+| Kare kare oynatma, yavaş çekim (%5–200), döngü | ✔ ← → tuşları, fare tekerleği, hız kaydırıcısı |
+| Çalışma alanı (başlangıç/bitiş) | ✔ zaman çizelgesindeki mavi tutamaçlar veya `[` `]` |
+| Anahtar kareler (başlık + yorum + küçük resim) | ✔ `K` tuşu, **Kareler** sekmesi |
+| Çizim araçları: kalem, çizgi, ok, çoklu çizgi, daire, dikdörtgen, metin, numara | ✔ |
+| Nokta / koordinat, açı, yatayla açı, dikeyle açı | ✔ |
+| İnsan modeli (iskelet) – dirsek, omuz, kalça, diz, ayak bileği açıları | ✔ |
+| Kronometre (çoklu) | ✔ |
+| Spot ışığı, büyüteç | ✔ |
+| Perspektif ızgara | ✔ |
+| Kalibrasyon: çizgi ile / düzlem (perspektif) ile, birimler, koordinat orijini, eksenler | ✔ **Ölçüm** sekmesi |
+| Yüksek hızlı kamera (çekim kare hızı) | ✔ **Video** sekmesi |
+| Zaman sıfırı, farklı zaman biçimleri | ✔ |
+| Nokta takibi (otomatik izleme), açıların ve iskeletin takibi | ✔ |
+| Kinematik: konum, hız, ivme, açısal hız/ivme grafikleri, Butterworth filtresi | ✔ `B` tuşu |
+| Çift ekran, senkronizasyon, üst üste bindirme | ✔ Dosya ▸ İkinci videoyu yan yana aç |
+| Parlaklık/kontrast/doygunluk, ayna, döndürme, yakınlaştırma | ✔ |
+| Dışa aktarma: PNG, panoya kopyala, görüntü dizisi (ZIP), çizimli video, anahtar karelerde duraklayan video, slayt gösterisi, yan yana video | ✔ **Dışa aktar** menüsü |
+| Veri dışa aktarma: Excel (.xlsx), CSV | ✔ |
+| Proje kaydet/aç | ✔ `.klab.json` dosyası + otomatik kayıt |
+| **Yüzme:** kulaç/faz işaretleme, kulaç frekansı, kulaç uzunluğu, hız, kulaç indeksi, IVV, faz yüzdeleri, vuruş/nefes | ✔ Kulaç aracı (`X`), 1–7 tuşları, Analiz ▸ Yüzme analizi |
+| **Yüzme:** yan görünüm yüzücü modeli (dirsek, omuz, kalça, diz, ayak bileği açıları, gövde eğimi) | ✔ Yüzücü modeli (`I`) |
+
+## Hızlı başlangıç (örnek ödev akışı)
+1. **Video aç** (⌘O) veya videoyu pencereye sürükle.
+2. **Kalibrasyon:** Çizgi aracıyla (`L`) boyu bilinen bir nesnenin üstüne çiz → Özellikler ▸ *Bu çizgiyle kalibre et* → ör. `1 m`.
+3. **Takip:** Yörünge aracı (`W`) → izlenecek noktaya (top, eklem işareti) tıkla → ▶. Sapma olursa duraklat, noktayı sürükleyerek düzelt, devam et.
+4. **Açı:** Açı aracı (`G`) veya İnsan modeli (`S`) → noktaları eklemlere oturt → Özellikler ▸ *Noktaları takip et* → ▶.
+5. **Grafikler:** `B` veya Analiz ▸ Kinematik → hız/ivme/açı grafikleri, min/maks, tablo → Excel'e aktar.
+6. **Rapor için:** Önemli anları `K` ile anahtar kare yap, başlık/yorum yaz → Dışa aktar ▸ PNG / slayt gösterisi / çizimli video.
+7. **Kaydet:** ⌘S → `video_adı.klab.json` (İndirilenler klasörüne iner). Aynı video tekrar açıldığında analiz otomatik geri yüklenmeyi de önerir.
+
+## Yüzme (su altı) analizi
+1. **Kalibrasyon:** Yüzücünün geçtiği düzlemde bilinen bir mesafe kullan (kulvar halatındaki renk değişimleri, havuz kenarındaki metre işaretleri, suya yerleştirilmiş bir ölçü çubuğu). Havuz tabanındaki çizgiler yüzücüden daha uzakta olduğu için mesafeleri biraz büyük gösterir (paralaks) — mümkünse yüzücüyle aynı derinlikteki bir referans seç.
+2. **Hız:** Yörünge aracıyla (`W`) yüzücünün kalçasını takip et (mayo kenarı, bant ya da işaret). Takibe, kalçanın kolla örtülmediği bir karede başla. Kol kalçanın önünden geçerse takipçi birkaç kare tahminle devam eder ve işaret görününce yeniden yakalar.
+3. **Kulaç olayları:** Kare kare ilerle (← →), olay karesinde tuşa bas:
+   `1` giriş · `2` kavrama · `3` çekiş · `4` itiş · `5` çıkış · `6` bacak vuruşu · `7` nefes · `0` sağ/sol kol.
+   Aynı karede aynı tuşa tekrar basmak işareti siler. Stil (serbest, sırtüstü, kelebek, kurbağalama) Özellikler panelinden seçilir.
+4. **Analiz ▸ Yüzme analizi:** kulaç frekansı (döngü/dk), döngü süresi, ortalama hız, kulaç uzunluğu, kulaç indeksi, döngü içi hız değişimi (IVV), her fazın süresi ve döngüdeki yüzdesi, vuruş frekansı, nefes sayısı; döngü döngü tablo ve Excel çıktısı.
+5. **Teknik:** Yüzücü modeli (`I`) ile eklemleri oturt, gerekiyorsa *Noktaları takip et* ile açıların zaman grafiğini al.
+
+İpuçları: Bir döngü = aynı kolun bir girişinden sonrakine. Frekans için aynı kolda en az iki giriş gerekir. IVV kare hızına çok duyarlıdır; mümkünse 60 fps veya üzeri çek.
+
+## Desteklenen videolar
+MP4, MOV, M4V (H.264 / HEVC) ve WEBM. iPhone, GoPro ve çoğu kamera videosu doğrudan açılır.
+AVI, WMV, MPG gibi eski biçimleri önce **QuickTime Player ▸ Dosya ▸ Dışa Aktar** veya **HandBrake** ile MP4'e çevir.
+
+## Bilmen gerekenler
+- Kare hızı MP4/MOV dosyasının içinden okunur. Yavaşlatılmış (slow‑motion) videolarda gerçek çekim hızını (ör. 240) **Video ▸ Çekim kare hızı**'na gir; tüm süre/hız değerleri gerçek zamana göre hesaplanır.
+- Video dışa aktarma gerçek zamanlı kayıttır: kayıt bitene kadar pencereyi ön planda tut. Çıktı Chrome/Safari'de MP4 olur.
+- Kinovea'nın canlı kamera ile kayıt (Capture) ekranı ve lens bozulması düzeltmesi bu sürümde yok.
