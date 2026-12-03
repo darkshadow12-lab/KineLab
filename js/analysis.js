@@ -614,7 +614,9 @@ function swimGroupMetrics(g) {
   const c = g.cyc, fps = g.pl.captureFps;
   const m = {
     v: meanOf(c.map(x => x.v)), rate: meanOf(c.map(x => x.rate)), sl: meanOf(c.map(x => x.sl)), si: meanOf(c.map(x => x.si)),
-    ivv: meanOf(c.map(x => x.ivv)), dur: meanOf(c.map(x => x.dur)), kicks: meanOf(c.map(x => x.kicks)), breaths: meanOf(c.map(x => x.breaths)),
+    ivv: meanOf(c.map(x => x.ivv)), dur: meanOf(c.map(x => x.dur)),
+    // vuruş/nefes yalnızca fazları işaretlenmiş döngülerden (yalnızca başı işaretli döngü 0 sayılmasın)
+    kicks: meanOf(c.filter(x => x.phases.some(isFinite) || x.kicks).map(x => x.kicks)), breaths: meanOf(c.filter(x => x.phases.some(isFinite) || x.breaths).map(x => x.breaths)),
     n: c.length,
   };
   g.A.segs.forEach(([nm], i) => { m['ph' + i] = meanOf(c.map(x => (x.phases[i] / x.dur) * 100)); m['pd' + i] = meanOf(c.map(x => x.phases[i])); });
@@ -628,8 +630,11 @@ function swimGroupMetrics(g) {
   // Otomatik frekans: bölümde 3'ten az döngü el ile işaretliyse onu kullan
   const laps = ev.filter(e => e.k === 'lap').map(e => e.f / fpsV);
   const R = autoRate(g.d.auto, g.f0 / fpsV, g.f1 / fpsV, t => laps.some(l => l > 0.5 && Math.abs(t - l) < 4.5));
-  m.rateAuto = R.rate; m.autoN = R.n;
-  if (c.length < 3 && isFinite(R.rate)) { m.rate = R.rate; m.dur = 60 / R.rate; m.rateSrc = 'otomatik'; }
+  m.rateAuto = R.rate; m.autoN = R.n; m.rateManual = m.rate;
+  // İşaretli döngüler bölümün yarısından azını kapsıyorsa, bölümün tamamından ölçülen otomatik frekans daha temsilidir
+  const cover = c.reduce((sum, x) => sum + x.dur, 0) / Math.max(1e-6, (g.f1 - g.f0) / fpsV);
+  m.cover = cover * 100;
+  if (isFinite(R.rate) && (c.length < 3 || cover < 0.5)) { m.rate = R.rate; m.dur = 60 / R.rate; m.rateSrc = 'otomatik'; }
   if (isFinite(m.v) && isFinite(m.rate) && (m.rateSrc || mk.length >= 2)) { m.sl = m.v / (m.rate / 60); m.si = m.v * m.sl; }
   void fps;
   return m;
@@ -640,6 +645,7 @@ function swimMetricRows(unit, segs = SWIM_SEGMENTS) {
     ['si', 'Kulaç indeksi', `${unit}²/s`, 2], ['ivv', 'Döngü içi hız değişimi (IVV)', '%', 1], ['dur', 'Döngü süresi', 's', 2],
     ...segs.map(([nm], i) => ['ph' + i, `${nm} evresi`, '% döngü', 1]),
     ['kicks', 'Döngü başına bacak vuruşu', '', 1], ['breaths', 'Döngü başına nefes', '', 2],
+    ['rateManual', 'Kulaç frekansı (işaretli döngüler)', 'döngü/dk', 1], ['cover', 'İşaretli döngülerin bölümü kapsaması', '%', 0],
     ['rateAuto', 'Kulaç frekansı (otomatik tarama)', 'döngü/dk', 1], ['autoN', 'Otomatik frekans penceresi', '', 0],
   ];
   for (const [nm] of SW_ANGLES) rows.push([`a:${nm}:catch`, `${nm} açısı – kavramada`, '°', 0], [`a:${nm}:pull`, `${nm} açısı – çekişte`, '°', 0], [`a:${nm}:push`, `${nm} açısı – itişte`, '°', 0], [`a:${nm}:min`, `${nm} açısı – en küçük`, '°', 0], [`a:${nm}:max`, `${nm} açısı – en büyük`, '°', 0]);
@@ -665,7 +671,7 @@ function swimInterpret(groups, ms, unit) {
     // v = frekans × uzunluk → log katkıları
     const lsr = Math.log(B.rate / A.rate), lsl = Math.log(B.sl / A.sl), tot = lsr + lsl;
     const shSR = tot ? (lsr / tot) * 100 : NaN;
-    out.push(`<b>Hızın bileşenleri</b> (hız = kulaç frekansı × kulaç uzunluğu): frekans ${sgn(dsr)}${f1(dsr)}%, kulaç uzunluğu ${sgn(dsl)}${f1(dsl)}%.${A.rateSrc || B.rateSrc ? ' Frekans otomatik taramadan (bölümün tamamı), kulaç uzunluğu bu frekans ve mesafe işaretlerinden gelen hızla hesaplandı.' : ''}`);
+    out.push(`<b>Hızın bileşenleri</b> (hız = kulaç frekansı × kulaç uzunluğu): frekans ${sgn(dsr)}${f1(dsr)}%, kulaç uzunluğu ${sgn(dsl)}${f1(dsl)}%.${A.rateSrc || B.rateSrc ? ` Frekans otomatik taramadan (bölümün tamamı), kulaç uzunluğu bu frekans ve mesafe işaretlerinden gelen hızla hesaplandı.${isFinite(A.rateManual) && isFinite(B.rateManual) ? ` İşaretli döngülerden frekans ${f1(A.rateManual)} → ${f1(B.rateManual)}; bu döngüler bölümün yalnızca %${f1(A.cover, 0) === f1(B.cover, 0) ? f1(A.cover, 0) : `${f1(A.cover, 0)}–%${f1(B.cover, 0)}`}'ini kapsadığı için genel değerlendirmede tüm bölümün frekansı esas alındı.` : ''}` : ''}`);
     if (dv < 0) {
       if (dsl < 0 && dsr >= 0) out.push('Sporcu kulaç frekansını koruyup/artırırken her kulaçta daha az ilerlemiş. Bu, yorgunlukta sık görülen bir desen: kavrama ve itiş gücü azalınca kulaç uzunluğu kısalır, sporcu bunu daha sık kulaçla telafi etmeye çalışır.');
       else if (dsr < 0 && dsl >= 0) out.push('Yavaşlama esas olarak kulaç frekansındaki düşüşten kaynaklanıyor; kulaç uzunluğu korunmuş. Tempo düşmüş — kol toparlanmasının veya döngünün uzaması (yorgunluk ya da tempo stratejisi) olası nedenler.');
@@ -823,7 +829,10 @@ async function autoStrokeScan(app, pl) {
         prog.set((t - t0) / (t1 - t0), `boşluk dolduruluyor: ${fmtNum(t, 1)} s`);
       }
     }
-  } finally { v.remove(); prog.close(); }
+  } finally {
+    // çözücüyü hemen serbest bırak (yalnızca remove() yetmez; 4K HEVC çözücüleri sınırlıdır)
+    v.pause(); v.removeAttribute('src'); v.load(); v.remove(); prog.close();
+  }
   if (prog.cancelled) return null;
   out.sort((a, b) => a[0] - b[0]);
   return autoStrokeWindows(out, t0, t1);
@@ -836,18 +845,24 @@ function autoStrokeWindows(samples, t0, t1, winLen = 6, step = 3) {
     const a = samples[j], b = samples[j + 1] || a;
     g.push(t <= a[0] || b[0] === a[0] ? a[1] : a[1] + ((b[1] - a[1]) * (t - a[0])) / (b[0] - a[0]));
   }
+  // yavaş değişimleri (kamera hareketi, kadraj) çıkarılmış sinyal: ham sinyalin başarısız olduğu pencerelerde yedek
+  const k = Math.round(1.25 / dt), gd = g.map((q, i) => { let sm = 0, n = 0; for (let p = i - k; p <= i + k; p++) if (p >= 0 && p < g.length) { sm += g[p]; n++; } return q - sm / n; });
+  const period = (arr, a, b) => {
+    const z0 = arr.slice(a, b), m = z0.reduce((p, q) => p + q, 0) / z0.length, z = z0.map(q => q - m);
+    const lo = Math.round(0.8 / dt), hi = Math.round(2.2 / dt), ac = [];
+    for (let lag = lo; lag <= hi; lag++) { let A = 0, B = 0; for (let i = 0; i + lag < z.length; i++) { A += z[i] * z[i + lag]; B += z[i] * z[i]; } ac.push(B ? A / B : 0); }
+    for (let i = 1; i < ac.length - 1; i++) if (ac[i] > ac[i - 1] && ac[i] >= ac[i + 1] && ac[i] > 0.25) {
+      const d = ac[i - 1] - 2 * ac[i] + ac[i + 1];
+      return [(lo + i + (d < 0 ? (0.5 * (ac[i - 1] - ac[i + 1])) / d : 0)) * dt, ac[i]];
+    }
+    return [null, null];
+  };
   const win = [];
   for (let ts = t0; ts + winLen <= t1 + 1e-9; ts += step) {
     const a = Math.round((ts - t0) / dt), b = Math.round((ts + winLen - t0) / dt);
-    const z0 = g.slice(a, b), m = z0.reduce((p, q) => p + q, 0) / z0.length, z = z0.map(q => q - m);
-    const lo = Math.round(0.8 / dt), hi = Math.round(2.2 / dt), ac = [];
-    for (let lag = lo; lag <= hi; lag++) { let A = 0, B = 0; for (let i = 0; i + lag < z.length; i++) { A += z[i] * z[i + lag]; B += z[i] * z[i]; } ac.push(B ? A / B : 0); }
-    let per = null, r = null;
-    for (let i = 1; i < ac.length - 1; i++) if (ac[i] > ac[i - 1] && ac[i] >= ac[i + 1] && ac[i] > 0.25) {
-      const d = ac[i - 1] - 2 * ac[i] + ac[i + 1];
-      per = (lo + i + (d < 0 ? (0.5 * (ac[i - 1] - ac[i + 1])) / d : 0)) * dt; r = ac[i]; break;
-    }
-    win.push([+(ts + winLen / 2).toFixed(2), per && +per.toFixed(3), r && +r.toFixed(2), 0, '']);
+    let [per, r] = period(g, a, b), note = '';
+    if (!per || r < 0.35) { const [p2, r2] = period(gd, a, b); if (p2 && r2 >= 0.35) { per = p2; r = r2; note = 'yumuşatılmış'; } }
+    win.push([+(ts + winLen / 2).toFixed(2), per && +per.toFixed(3), r && +r.toFixed(2), 0, '', note]);
   }
   // eleme: zayıf sinyal, kapsam dışı, komşu pencerelerin ortancasından %15+ sapma (alt/üst harmonik)
   win.forEach(w => { if (!w[1]) w[4] = 'sinyal yok'; else if (w[2] < 0.35) w[4] = 'zayıf sinyal'; });
@@ -856,7 +871,7 @@ function autoStrokeWindows(samples, t0, t1, winLen = 6, step = 3) {
     const nb = win.slice(Math.max(0, i - 3), i + 4).filter((q, k) => q !== w && !q[4]).map(q => q[1]).sort((p, q) => p - q);
     if (nb.length >= 2) { const med = nb[nb.length >> 1]; if (Math.abs(w[1] / med - 1) > 0.15) w[4] = 'komşulardan sapma'; }
   });
-  win.forEach(w => { w[3] = w[4] ? 0 : 1; });
+  win.forEach(w => { w[3] = w[4] ? 0 : 1; if (w[3] && w[5]) w[4] = w[5]; w.length = 5; });
   return { win, at: new Date().toISOString() };
 }
 /* [t0, t1] (s) aralığındaki kullanılabilir pencerelerin ortalama frekansı */

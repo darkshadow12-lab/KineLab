@@ -145,6 +145,9 @@ class Player {
   async loadFile(file) {
     if (!file) return;
     this.pause();
+    // eski videonun arka plan oynatıcısını bırak (donanım çözücüsü sınırlı; 4K HEVC iki tane açık kalınca yeni video açılamayabilir)
+    if (this.thumbVideo) { this.thumbVideo.removeAttribute('src'); this.thumbVideo.load(); this.thumbVideo.remove(); this.thumbVideo = null; }
+    this.video.removeAttribute('src'); this.video.load();
     if (this.url) URL.revokeObjectURL(this.url);
     this.file = file;
     this.url = URL.createObjectURL(file);
@@ -161,6 +164,7 @@ class Player {
     });
     if (!ok || !v.videoWidth) {
       this.app.setStatus('');
+      this.unload();
       this.app.alert('Video açılamadı', `<p><b>${escapeHtml(file.name)}</b> bu tarayıcıda çözülemiyor.</p><p>Desteklenen biçimler: MP4 (H.264/HEVC), MOV, M4V, WEBM. AVI/WMV/MPG gibi dosyaları önce QuickTime Player (Dosya ▸ Dışa Aktar) veya HandBrake ile MP4'e çevir.</p>`);
       return;
     }
@@ -198,7 +202,7 @@ class Player {
     this.adjust = { b: 100, c: 100, s: 100 };
     this.calib = this.defaultCalib();
     this.undoStack = []; this.redoStack = [];
-    if (this.thumbVideo) { this.thumbVideo.removeAttribute('src'); this.thumbVideo.remove(); }
+    if (this.thumbVideo) { this.thumbVideo.removeAttribute('src'); this.thumbVideo.load(); this.thumbVideo.remove(); }
     this.thumbVideo = null;
     this._thumbQ = [];
     this._thumbBusy = false;
@@ -820,9 +824,13 @@ class Player {
   strokeDrawing(create) {
     let d = (this.selected && this.selected.type === 'stroke') ? this.selected : this.drawings.find(x => x.type === 'stroke');
     if (!d && create) {
-      d = newDrawing('stroke', { pts: [[this.vw * 0.02, this.vh * 0.04]], name: 'Kulaç analizi', events: [], side: 'R', style: 'free', font: 14, vis: 'always', color: DEFAULT_COLORS.stroke });
+      d = newDrawing('stroke', { pts: [[this.vw * 0.02, this.vh * 0.04]], name: 'Kulaç analizi', events: [], side: 'R', style: this.app.settings.swimStyle || 'free', font: 14, vis: 'always', color: DEFAULT_COLORS.stroke });
       d.frame = this.frame;
       this.drawings.push(d);
+      // panelde stil ve faz düğmeleri görünsün
+      this.selected = d;
+      this.app.showTab('props');
+      this.app.toast(`Kulaç analizi oluşturuldu (${{ free: 'serbest', back: 'sırtüstü', fly: 'kelebek', breast: 'kurbağalama' }[d.style]}) — stili sağ panelden değiştirebilirsin`, 3500);
     }
     return d;
   }
@@ -1173,7 +1181,7 @@ class Player {
       case 'stroke': {
         const ex = this.drawings.find(x => x.type === 'stroke');
         if (ex) { this.undoStack.pop(); this.select(ex); this.app.setTool('select'); this.app.toast('Bu videoda zaten bir kulaç analizi var — 1–7 tuşlarıyla olay ekle.'); return; }
-        d = newDrawing('stroke', { ...base, pts: [ip], name: 'Kulaç analizi', events: [], side: 'R', style: 'free', font: 14, vis: 'always' });
+        d = newDrawing('stroke', { ...base, pts: [ip], name: 'Kulaç analizi', events: [], side: 'R', style: this.app.settings.swimStyle || 'free', font: 14, vis: 'always' });
         break;
       }
       case 'track': {

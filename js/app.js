@@ -399,7 +399,7 @@ class App {
       s += row('Yüzme stili', opt('style', d.style || 'free', [['free', 'Serbest'], ['back', 'Sırtüstü'], ['fly', 'Kelebek'], ['breast', 'Kurbağalama']]))
         + (both ? '<div class="note">Kelebek/kurbağalamada iki kol birlikte işaretlenir.</div>' : `<div class="prow"><span>İşaretlenen kol</span><div class="btnrow" style="margin:0"><button class="btn sm ${d.side !== 'L' ? 'on' : ''}" data-x="sideR">Sağ</button><button class="btn sm ${d.side === 'L' ? 'on' : ''}" data-x="sideL">Sol</button><span class="muted small">(0 tuşu)</span></div></div>`)
         + `<div class="phase-grid">${SWIM_PHASES.map(ph => `<button class="btn phase" data-ph="${ph.k}" title="${escapeHtml(phDesc(d, ph.k))}"><span class="swatch" style="background:${ph.c}"></span>${phName(d, ph.k)}<kbd>${ph.key}</kbd></button>`).join('')}</div>`
-        + `<div class="note">Kare #${p.frame} · kulaç ${S.strokes} · ${isFinite(S.rate) ? fmtNum(S.rate, 1) + ' döngü/dk' : 'frekans için aynı kolda 2 giriş gerekli'}${S.phase ? ' · faz: ' + S.phase : ''}</div>`
+        + `<div class="note">Kare #${p.frame} · kulaç ${S.strokes} · ${isFinite(S.rate) ? fmtNum(S.rate, 1) + ' döngü/dk' : both ? 'frekans için en az 2 süzülme başı (1) gerekli' : 'frekans için aynı kolda 2 giriş gerekli'}${S.phase ? ' · faz: ' + S.phase : ''}</div>`
         + `<div class="ev-list">${[...(d.events || [])].sort((a, b) => b.f - a.f).slice(0, 40).map(e => `<div class="ev-row" data-ef="${e.f}" data-ek="${e.k}" data-es="${e.s}"><span class="swatch" style="background:${SWIM_PHASE[e.k].c}"></span><span>#${e.f}</span><span>${phName(d, e.k)}${e.k === 'dist' ? ' ' + fmtNum(e.m, 1) + ' m' : ''}</span><span class="muted small">${SWIM_SINGLE.has(e.k) || both ? '' : e.s === 'L' ? 'sol' : 'sağ'}</span><span class="sp"></span><button class="ib sm" data-evdel title="Sil">${ICONS.close}</button></div>`).join('')}</div>`
         + `<button class="btn wide primary" data-x="swim">🏊 Yüzme analizi…</button>`
         + `<button class="btn wide" data-x="swimcmp">⚖️ Bölümleri / videoları karşılaştır…</button>`
@@ -451,6 +451,7 @@ class App {
       if (k === 'arrows') { d.arrowStart = v === 'start' || v === 'both'; d.arrowEnd = v === 'end' || v === 'both'; }
       else d[k] = v;
       if (k === 'color') { this.settings.colors[d.type === 'line' && d.arrowEnd ? 'arrow' : d.type] = v; this.saveSettings(); }
+      if (k === 'style' && d.type === 'stroke') { this.settings.swimStyle = v; this.saveSettings(); }
       p.changed();
       if (['vis', 'color', 'measure', 'style', 'model'].includes(k)) this.refreshProps();
     };
