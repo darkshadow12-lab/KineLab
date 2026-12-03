@@ -571,7 +571,8 @@ class Player {
         const ph = SWIM_PHASE[e.k];
         ctx.fillStyle = ph.c;
         const x = this.tlX(e.f);
-        if (e.k === 'entry') ctx.fillRect(x - 1, y0, 2, y1 - y0);
+        if (e.k === 'lap') { ctx.fillRect(x - 1.5, y0 - 4, 3, y1 - y0 + 8); }
+        else if (e.k === 'entry') ctx.fillRect(x - 1, y0, 2, y1 - y0);
         else ctx.fillRect(x - 0.75, e.s === 'L' ? y1 - 7 : y0, 1.5, 7);
       }
     }
@@ -830,13 +831,13 @@ class Player {
     this.pushUndo();
     const d = this.strokeDrawing(true);
     d.events = d.events || [];
-    const s = (k === 'kick' || k === 'breath' || d.style === 'fly' || d.style === 'breast') ? 'R' : (d.side || 'R');
+    const s = (SWIM_SINGLE.has(k) || d.style === 'fly' || d.style === 'breast') ? 'R' : (d.side || 'R');
     const i = d.events.findIndex(e => e.f === this.frame && e.k === k && e.s === s);
     if (i >= 0) { d.events.splice(i, 1); this.app.toast(`${SWIM_PHASE[k].n} işareti kaldırıldı`); }
     else {
       d.events.push({ f: this.frame, k, s });
       d.events.sort((a, b) => a.f - b.f);
-      const sideTxt = (k === 'kick' || k === 'breath' || d.style === 'fly' || d.style === 'breast') ? '' : (s === 'L' ? ' · sol kol' : ' · sağ kol');
+      const sideTxt = (SWIM_SINGLE.has(k) || d.style === 'fly' || d.style === 'breast') ? '' : (s === 'L' ? ' · sol kol' : ' · sağ kol');
       this.app.toast(`${SWIM_PHASE[k].n}${sideTxt} — kare #${this.frame}`, 1400);
     }
     this.changed();
@@ -1270,20 +1271,25 @@ class Player {
           if (r2 && R > opt.R) r2.score -= 0.1;
           if (r2 && (!res || r2.score > res.score)) res = r2;
         }
-        // kapanma (ör. kol kalçanın önünden geçerken): son net şablonla yeniden yakala, olmazsa birkaç kare tahminle devam et
-        const sure = 0.85;
-        const mem = t._mem && t._mem.f < f0 + 1 && f0 + 1 - t._mem.f < 30 ? t._mem : null;
-        if (mem && (!res || res.score < sure)) {
-          const guess = [p0[0] + pred[0], p0[1] + pred[1]];
-          const r3 = this.matchPoint(mem.g, g1, mem.p, [guess[0] - mem.p[0], guess[1] - mem.p[1]], { r: opt.r, R: Math.round(opt.R * 1.5) });
-          if (r3 && (!res || r3.score > res.score)) res = r3;
-        }
-        if (res && res.score >= min) {
-          t.set(f0 + 1, res.p);
+        // Uzun süreli şablon: hedefin son net görüntüsü. Kol gibi geçen bir nesne hedefi kapatınca
+        // kare kare şablon o nesneye kayabilir; bu yüzden önce son net görüntüyle eşleştir,
+        // o başarısızsa yalnızca hareket tahminiyle uyumlu kısa süreli eşleşmeyi kabul et, yoksa tahminle devam et.
+        const sure = 0.9;
+        if (!t._mem) t._mem = { g: g0, p: p0, f: f0 };
+        const mem = t._mem;
+        const guess = [p0[0] + pred[0], p0[1] + pred[1]];
+        const r3 = mem.g === g0 ? res : this.matchPoint(mem.g, g1, mem.p, [guess[0] - mem.p[0], guess[1] - mem.p[1]], { r: opt.r, R: Math.round(opt.R * 1.5) });
+        const tol = Math.max(4, 0.35 * Math.hypot(pred[0], pred[1]) + 3);
+        let pick = null;
+        if (r3 && r3.score >= min) pick = r3;
+        else if (res && res.score >= min && dist(res.p, guess) <= tol) pick = res;
+        if (pick) {
+          t.set(f0 + 1, pick.p);
           t._coast = 0;
-          if (res.score >= sure) t._mem = { g: g1, p: res.p, f: f0 + 1 };
-        } else if ((t._coast || 0) < (st.trackCoast ?? 5) && (pred[0] || pred[1])) {
-          t.set(f0 + 1, [p0[0] + pred[0], p0[1] + pred[1]]);
+          if (pick === r3 && r3.score >= sure && (!res || dist(res.p, r3.p) < 2)) t._mem = { g: g1, p: r3.p, f: f0 + 1 };
+          else if (pick === res && res.score >= sure) t._mem = { g: g1, p: res.p, f: f0 + 1 };
+        } else if ((t._coast || 0) < (st.trackCoast ?? 8) && (pred[0] || pred[1])) {
+          t.set(f0 + 1, guess);
           t._coast = (t._coast || 0) + 1;
         } else lost = d;
       });

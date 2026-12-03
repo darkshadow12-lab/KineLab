@@ -4,7 +4,7 @@
 const SETTINGS_KEY = 'klab:settings';
 const DEFAULT_SETTINGS = {
   timeFmt: 'sec', defaultVis: 'always', autoKeyframe: true, stickyTools: false,
-  trackTpl: 10, trackSearch: 24, trackMin: 0.7, trackCoast: 5, spotDim: 0.65, filterOn: false, filterFc: 6, colors: {},
+  trackTpl: 10, trackSearch: 24, trackMin: 0.7, trackCoast: 8, spotDim: 0.65, filterOn: false, filterFc: 6, colors: {},
 };
 
 class App {
@@ -244,6 +244,7 @@ class App {
       ['Analiz', [
         ['Kinematik grafikler ve veri…', 'B', () => openAnalysis(this, this.active)],
         ['Yüzme analizi (kulaç, hız, fazlar)…', '', () => openSwim(this, this.active)],
+        ['Yüzme karşılaştırma (bölüm / iki video)…', '', () => openSwimCompare(this, this.active)],
         ['Kalibrasyon…', '', () => this.showTab('calib')],
         ['Koordinat orijinini ayarla', '', () => this.startOrigin()],
         ['Eksenleri göster / gizle', '', () => { const c = this.active.calib; c.showAxes = !c.showAxes; this.active.changed(); this.refreshCalib(); }],
@@ -398,9 +399,10 @@ class App {
         + (both ? '<div class="note">Kelebek/kurbağalamada iki kol birlikte işaretlenir.</div>' : `<div class="prow"><span>İşaretlenen kol</span><div class="btnrow" style="margin:0"><button class="btn sm ${d.side !== 'L' ? 'on' : ''}" data-x="sideR">Sağ</button><button class="btn sm ${d.side === 'L' ? 'on' : ''}" data-x="sideL">Sol</button><span class="muted small">(0 tuşu)</span></div></div>`)
         + `<div class="phase-grid">${SWIM_PHASES.map(ph => `<button class="btn phase" data-ph="${ph.k}" title="${escapeHtml(ph.d)}"><span class="swatch" style="background:${ph.c}"></span>${ph.n}<kbd>${ph.key}</kbd></button>`).join('')}</div>`
         + `<div class="note">Kare #${p.frame} · kulaç ${S.strokes} · ${isFinite(S.rate) ? fmtNum(S.rate, 1) + ' döngü/dk' : 'frekans için aynı kolda 2 giriş gerekli'}${S.phase ? ' · faz: ' + S.phase : ''}</div>`
-        + `<div class="ev-list">${[...(d.events || [])].sort((a, b) => b.f - a.f).slice(0, 40).map(e => `<div class="ev-row" data-ef="${e.f}" data-ek="${e.k}" data-es="${e.s}"><span class="swatch" style="background:${SWIM_PHASE[e.k].c}"></span><span>#${e.f}</span><span>${SWIM_PHASE[e.k].n}</span><span class="muted small">${e.k === 'kick' || e.k === 'breath' || both ? '' : e.s === 'L' ? 'sol' : 'sağ'}</span><span class="sp"></span><button class="ib sm" data-evdel title="Sil">${ICONS.close}</button></div>`).join('')}</div>`
+        + `<div class="ev-list">${[...(d.events || [])].sort((a, b) => b.f - a.f).slice(0, 40).map(e => `<div class="ev-row" data-ef="${e.f}" data-ek="${e.k}" data-es="${e.s}"><span class="swatch" style="background:${SWIM_PHASE[e.k].c}"></span><span>#${e.f}</span><span>${SWIM_PHASE[e.k].n}</span><span class="muted small">${SWIM_SINGLE.has(e.k) || both ? '' : e.s === 'L' ? 'sol' : 'sağ'}</span><span class="sp"></span><button class="ib sm" data-evdel title="Sil">${ICONS.close}</button></div>`).join('')}</div>`
         + `<button class="btn wide primary" data-x="swim">🏊 Yüzme analizi…</button>`
-        + `<div class="note">Videoyu kare kare ilerlet (← →). Olayın olduğu karede ilgili tuşa bas: 1 giriş, 2 kavrama, 3 çekiş, 4 itiş, 5 çıkış, 6 bacak vuruşu, 7 nefes. Aynı tuşa aynı karede tekrar basmak işareti kaldırır.</div>`;
+        + `<button class="btn wide" data-x="swimcmp">⚖️ Bölümleri / videoları karşılaştır…</button>`
+        + `<div class="note">Videoyu kare kare ilerlet (← →). Olayın olduğu karede ilgili tuşa bas: 1 giriş, 2 kavrama, 3 çekiş, 4 itiş, 5 çıkış, 6 bacak vuruşu, 7 nefes, 8 bölüm başı (ör. 2. 50 m). Aynı tuşa aynı karede tekrar basmak işareti kaldırır.</div>`;
     }
     if (T === 'grid') {
       s += row('Sütun', `<input type="number" min="1" max="50" data-p="cols" value="${d.cols || 8}" style="width:60px">`) + row('Satır', `<input type="number" min="1" max="50" data-p="rows" value="${d.rows || 8}" style="width:60px">`)
@@ -480,6 +482,7 @@ class App {
       if (x === 'trackclear') { p.clearTracking(d); this.refreshProps(); }
       if (x === 'kin') openAnalysis(this, p, d);
       if (x === 'swim') openSwim(this, p);
+      if (x === 'swimcmp') openSwimCompare(this, p);
       if (x === 'sideR' || x === 'sideL') { d.side = x === 'sideL' ? 'L' : 'R'; p.changed(); this.refreshProps(); }
     }));
   }
@@ -1111,7 +1114,7 @@ class App {
         ${k('↑ ↓', 'Hızı artır / azalt')}${k('Home End', 'Çalışma alanı başı / sonu')}${k('[ ]', 'Çalışma alanı başlangıç / bitiş')}
         ${k('K', 'Anahtar kare ekle')}${k('⌘ Z / ⇧⌘Z', 'Geri al / yinele')}${k('⌫', 'Seçili çizimi sil')}${k('⌘ D', 'Çoğalt')}
         ${k('⌘ kaydır / kıstır', 'Yakınlaştır')}${k('F', 'Sığdır')}${k('⌥ + sürükle', 'Kaydır')}${k('⇧ + sürükle', 'Açıyı 45°\'ye kilitle')}
-        ${k('B', 'Kinematik grafikler')}${k('1 … 7', 'Yüzme: giriş, kavrama, çekiş, itiş, çıkış, vuruş, nefes')}${k('0', 'Yüzme: sağ/sol kol')}${k('Tab', 'Etkin ekranı değiştir')}${k('⌘ S', 'Projeyi kaydet')}${k('⇧⌘E', 'Kareyi PNG kaydet')}
+        ${k('B', 'Kinematik grafikler')}${k('1 … 7', 'Yüzme: giriş, kavrama, çekiş, itiş, çıkış, vuruş, nefes')}${k('8', 'Yüzme: bölüm başı (karşılaştırma için)')}${k('0', 'Yüzme: sağ/sol kol')}${k('Tab', 'Etkin ekranı değiştir')}${k('⌘ S', 'Projeyi kaydet')}${k('⇧⌘E', 'Kareyi PNG kaydet')}
         ${TOOLS.filter(t => t !== '|').map(t => k(t.key, t.name)).join('')}
       </table></div></div>`, [{ label: 'Kapat', value: true, primary: true }], { wide: true });
   }

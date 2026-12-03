@@ -52,6 +52,7 @@ En iyi sonuç için **Chrome** önerilir (video dışa aktarma ve kısayollar en
    Aynı karede aynı tuşa tekrar basmak işareti siler. Stil (serbest, sırtüstü, kelebek, kurbağalama) Özellikler panelinden seçilir.
 4. **Analiz ▸ Yüzme analizi:** kulaç frekansı (döngü/dk), döngü süresi, ortalama hız, kulaç uzunluğu, kulaç indeksi, döngü içi hız değişimi (IVV), her fazın süresi ve döngüdeki yüzdesi, vuruş frekansı, nefes sayısı; döngü döngü tablo ve Excel çıktısı.
 5. **Teknik:** Yüzücü modeli (`I`) ile eklemleri oturt, gerekiyorsa *Noktaları takip et* ile açıların zaman grafiğini al.
+6. **Bölüm karşılaştırma (ör. 1. 50 m – 2. 50 m):** Her bölümün başladığı karede `8` (bölüm başı) tuşuna bas; o kareye başlıklı bir anahtar kare (`K`, ör. “2. 50 m”) eklersen bölüm adı olarak kullanılır. **Analiz ▸ Yüzme karşılaştırma** bölümleri (veya çift ekranda iki videoyu) yan yana tablolar: hız, frekans, kulaç uzunluğu, kulaç indeksi, IVV, faz yüzdeleri, vuruş/nefes ve (yüzücü modeli takip edildiyse) eklem açıları; değişimleri yüzde olarak verir ve “hız neden düştü?” sorusuna yönelik otomatik bir yorum yazar. Yorum ve tablo Excel'e aktarılabilir.
 
 İpuçları: Bir döngü = aynı kolun bir girişinden sonrakine. Frekans için aynı kolda en az iki giriş gerekir. IVV kare hızına çok duyarlıdır; mümkünse 60 fps veya üzeri çek.
 

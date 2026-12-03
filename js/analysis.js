@@ -368,6 +368,7 @@ function swimAnalysis(pl, d, src, filt) {
   const ev = [...(d.events || [])].sort((a, b) => a.f - b.f);
   const S = strokeSummary(d, Infinity, fps);
   const ser = src ? kinSeries(pl, src, filt) : null;
+  const sk = pl.drawings.find(x => x.type === 'skeleton' && x.model === 'side' && pl.hasTrack(x));
   const at = (key, f) => { if (!ser) return NaN; const i = ser.frames.indexOf(f); return i >= 0 ? ser.data[key][i] : NaN; };
   const cyc = S.cycles.map((c, n) => {
     const o = { n: n + 1, s: c.s, f0: c.f0, f1: c.f1, dur: c.dur, rate: 60 / c.dur };
@@ -389,6 +390,17 @@ function swimAnalysis(pl, d, src, filt) {
       const en = b === 'entry' ? { f: c.f1 } : ev.find(e => e.k === b && e.s === c.s && e.f >= st.f && e.f <= c.f1);
       return en ? (en.f - st.f) / fps : NaN;
     });
+    if (sk) {
+      o.ang = {};
+      const fs = []; for (let f = c.f0; f <= c.f1; f++) fs.push(f);
+      const W = f => sk.pts.map((_, i) => pl.world(pl.getPt(sk, i, f), f));
+      const val = (def, w) => def.length === 5 ? angleBetween(w[def[2]], w[def[1]], w[def[3]], 'acute') : swimIncl(w[def[1]], w[def[2]]);
+      for (const def of [...SW_ANGLES, ...SW_REFS]) {
+        const vals = fs.map(f => val(def, W(f)));
+        const atEv = k => { const e = ev.find(x => x.k === k && x.s === c.s && x.f >= c.f0 && x.f < c.f1); return e ? val(def, W(e.f)) : NaN; };
+        o.ang[def[0]] = { mean: meanOf(vals), min: Math.min(...vals), max: Math.max(...vals), catch: atEv('catch'), pull: atEv('pull'), push: atEv('push') };
+      }
+    }
     o.kicks = ev.filter(e => e.k === 'kick' && e.f >= c.f0 && e.f < c.f1).length;
     o.breaths = ev.filter(e => e.k === 'breath' && e.f >= c.f0 && e.f < c.f1).length;
     return o;
@@ -525,5 +537,171 @@ function openSwim(app, pl) {
   });
   const ro = new ResizeObserver(() => A && run());
   ro.observe($s('.kin-chart'));
+  run();
+}
+
+/* ---------------- Yüzme karşılaştırma (bölümler / iki video) ---------------- */
+function swimHipSource(pl) {
+  const pts = kinSources(pl).filter(s => s.kind === 'point');
+  return pts.find(s => /kalça|hip/i.test(s.label)) || pts.find(s => s.d.type === 'track') || null;
+}
+/* Gruplar: her biri { label, pl, cyc } */
+function swimGroups(app, pl, mode, filt) {
+  const groups = [];
+  const mk = (p, label, filter) => {
+    const d = p.drawings.find(x => x.type === 'stroke' && (x.events || []).length);
+    if (!d) return null;
+    const A = swimAnalysis(p, d, swimHipSource(p), filt);
+    return { label, pl: p, d, A, cyc: A.cyc.filter(filter || (() => true)) };
+  };
+  if (mode === 'videos') {
+    app.players.filter(p => p.loaded).forEach((p, i) => { const g = mk(p, `${i + 1}. video · ${baseName(p.file.name)}`); if (g) groups.push(g); });
+    return groups;
+  }
+  const d = pl.drawings.find(x => x.type === 'stroke' && (x.events || []).length);
+  if (!d) return groups;
+  const laps = (d.events || []).filter(e => e.k === 'lap').map(e => e.f).sort((a, b) => a - b);
+  if (!laps.length) { const g = mk(pl, 'Tümü'); if (g) groups.push(g); return groups; }
+  const bounds = laps[0] > 0 ? [0, ...laps] : laps;
+  bounds.forEach((f0, i) => {
+    const f1 = i + 1 < bounds.length ? bounds[i + 1] : Infinity;
+    const kf = pl.keyframes.find(k => k.f === f0 && k.title);
+    const label = kf ? kf.title : laps[0] > 0 ? (i === 0 ? 'Başlangıç' : `${i}. bölüm`) : `${i + 1}. bölüm`;
+    const g = mk(pl, label, c => c.f0 >= f0 && c.f0 < f1);
+    if (g && g.cyc.length) groups.push(g);
+  });
+  return groups;
+}
+function swimGroupMetrics(g) {
+  const c = g.cyc, fps = g.pl.captureFps;
+  const m = {
+    v: meanOf(c.map(x => x.v)), rate: meanOf(c.map(x => x.rate)), sl: meanOf(c.map(x => x.sl)), si: meanOf(c.map(x => x.si)),
+    ivv: meanOf(c.map(x => x.ivv)), dur: meanOf(c.map(x => x.dur)), kicks: meanOf(c.map(x => x.kicks)), breaths: meanOf(c.map(x => x.breaths)),
+    n: c.length,
+  };
+  SWIM_SEGMENTS.forEach(([nm], i) => { m['ph' + i] = meanOf(c.map(x => (x.phases[i] / x.dur) * 100)); });
+  for (const [nm] of [...SW_ANGLES, ...SW_REFS]) {
+    for (const k of ['mean', 'min', 'max', 'pull', 'push', 'catch']) m[`a:${nm}:${k}`] = meanOf(c.map(x => (x.ang && x.ang[nm] ? x.ang[nm][k] : NaN)));
+  }
+  void fps;
+  return m;
+}
+function swimMetricRows(unit) {
+  const rows = [
+    ['v', 'Ortalama hız', `${unit}/s`, 2], ['rate', 'Kulaç frekansı', 'döngü/dk', 1], ['sl', 'Kulaç uzunluğu', unit, 2],
+    ['si', 'Kulaç indeksi', `${unit}²/s`, 2], ['ivv', 'Döngü içi hız değişimi (IVV)', '%', 1], ['dur', 'Döngü süresi', 's', 2],
+    ...SWIM_SEGMENTS.map(([nm], i) => ['ph' + i, `${nm} evresi`, '% döngü', 1]),
+    ['kicks', 'Döngü başına bacak vuruşu', '', 1], ['breaths', 'Döngü başına nefes', '', 2],
+  ];
+  for (const [nm] of SW_ANGLES) rows.push([`a:${nm}:catch`, `${nm} açısı – kavramada`, '°', 0], [`a:${nm}:pull`, `${nm} açısı – çekişte`, '°', 0], [`a:${nm}:push`, `${nm} açısı – itişte`, '°', 0], [`a:${nm}:min`, `${nm} açısı – en küçük`, '°', 0], [`a:${nm}:max`, `${nm} açısı – en büyük`, '°', 0]);
+  for (const [nm] of SW_REFS) rows.push([`a:${nm}:mean`, `${nm} (ortalama)`, '°', 1]);
+  rows.push(['n', 'Analiz edilen döngü', '', 0]);
+  return rows;
+}
+const pctCh = (a, b) => (isFinite(a) && isFinite(b) && a ? ((b - a) / Math.abs(a)) * 100 : NaN);
+const sgn = v => (v > 0 ? '+' : '') ;
+
+/* Türkçe yorum (ilk ve son grup karşılaştırılır) */
+function swimInterpret(groups, ms, unit) {
+  if (groups.length < 2) return ['Karşılaştırma için en az iki bölüm (8 tuşu ile “Bölüm başı”) veya iki video gerekir.'];
+  const A = ms[0], B = ms[ms.length - 1], la = groups[0].label, lb = groups[groups.length - 1].label;
+  const out = [];
+  const f1 = (v, d = 1) => fmtNum(v, d);
+  const dv = pctCh(A.v, B.v), dsr = pctCh(A.rate, B.rate), dsl = pctCh(A.sl, B.sl);
+  if (isFinite(dv)) {
+    const word = dv < -2 ? 'yavaşladı' : dv > 2 ? 'hızlandı' : 'hızını büyük ölçüde korudu';
+    out.push(`<b>Hız:</b> Sporcu “${escapeHtml(lb)}” bölümünde “${escapeHtml(la)}” bölümüne göre ${word}: ${f1(A.v, 2)} → ${f1(B.v, 2)} ${unit}/s (${sgn(dv)}${f1(dv)}%).`);
+  }
+  if (isFinite(dsr) && isFinite(dsl) && isFinite(dv) && Math.abs(dv) > 1) {
+    // v = frekans × uzunluk → log katkıları
+    const lsr = Math.log(B.rate / A.rate), lsl = Math.log(B.sl / A.sl), tot = lsr + lsl;
+    const shSR = tot ? (lsr / tot) * 100 : NaN;
+    out.push(`<b>Hızın bileşenleri</b> (hız = kulaç frekansı × kulaç uzunluğu): frekans ${sgn(dsr)}${f1(dsr)}%, kulaç uzunluğu ${sgn(dsl)}${f1(dsl)}%.`);
+    if (dv < 0) {
+      if (dsl < 0 && dsr >= 0) out.push('Sporcu kulaç frekansını koruyup/artırırken her kulaçta daha az ilerlemiş. Bu, yorgunlukta sık görülen bir desen: kavrama ve itiş gücü azalınca kulaç uzunluğu kısalır, sporcu bunu daha sık kulaçla telafi etmeye çalışır.');
+      else if (dsr < 0 && dsl >= 0) out.push('Yavaşlama esas olarak kulaç frekansındaki düşüşten kaynaklanıyor; kulaç uzunluğu korunmuş. Tempo düşmüş — kol toparlanmasının veya döngünün uzaması (yorgunluk ya da tempo stratejisi) olası nedenler.');
+      else if (dsr < 0 && dsl < 0) out.push(`Hem frekans hem kulaç uzunluğu azalmış; düşüşün yaklaşık %${f1(Math.min(100, Math.max(0, shSR)), 0)}'i frekanstan, %${f1(Math.min(100, Math.max(0, 100 - shSR)), 0)}'i kulaç uzunluğundan geliyor. Genel bir yorgunluk tablosuyla uyumlu.`);
+    }
+  }
+  const dsi = pctCh(A.si, B.si);
+  if (isFinite(dsi) && Math.abs(dsi) > 3) out.push(`<b>Kulaç indeksi</b> ${sgn(dsi)}${f1(dsi)}% değişti (${f1(A.si, 2)} → ${f1(B.si, 2)}). Kulaç indeksi yüzme verimliliğinin göstergesidir; ${dsi < 0 ? 'azalması tekniğin/verimliliğin bozulduğunu düşündürür.' : 'artması verimliliğin iyileştiğini gösterir.'}`);
+  if (isFinite(A.ivv) && isFinite(B.ivv) && Math.abs(B.ivv - A.ivv) > 1.5) out.push(`<b>Döngü içi hız dalgalanması (IVV)</b> %${f1(A.ivv)} → %${f1(B.ivv)}. ${B.ivv > A.ivv ? 'Artış, itici evreler arasında daha fazla hız kaybı olduğunu gösterir: kavrama gecikmesi, kollar arası koordinasyonun bozulması veya gövdenin daha fazla direnç oluşturması olası nedenler.' : 'Azalma daha akıcı ve sürekli bir itiş anlamına gelir.'}`);
+  SWIM_SEGMENTS.forEach(([nm], i) => {
+    const a = A['ph' + i], b = B['ph' + i];
+    if (isFinite(a) && isFinite(b) && Math.abs(b - a) >= 3) {
+      const why = { 0: b > a ? 'Elin girişten sonra kavramaya geçmesi gecikmiş (daha uzun süzülme / gecikmiş kavrama).' : 'Kavramaya daha hızlı geçilmiş.', 1: '', 2: b < a ? 'Çekiş evresi kısalmış — itici evre kısaldıysa her kulaçta üretilen itme azalmış olabilir.' : '', 3: b < a ? 'İtiş evresi kısalmış — kulacın sonu “kesilmiş” olabilir (yorgunlukta sık görülür).' : 'İtiş evresi uzamış.', 4: b > a ? 'Toparlanma evresi uzamış: kolun sudan çıkıp tekrar girmesi daha uzun sürüyor, tempo düşüşüyle uyumlu.' : '' }[i];
+      out.push(`<b>${nm} evresi</b> döngünün %${f1(a, 0)}'inden %${f1(b, 0)}'ine ${b > a ? 'uzadı' : 'kısaldı'}. ${why}`);
+    }
+  });
+  if (isFinite(A.kicks) && isFinite(B.kicks) && Math.abs(B.kicks - A.kicks) >= 0.5) out.push(`<b>Bacak vuruşu:</b> döngü başına ${f1(A.kicks)} → ${f1(B.kicks)}. ${B.kicks < A.kicks ? 'Vuruş sayısının azalması bacak katkısının ve vücut pozisyonunun desteğinin azaldığını düşündürür; kalçanın düşmesi direnci artırabilir.' : 'Vuruş sayısı artmış.'}`);
+  if (isFinite(A.breaths) && isFinite(B.breaths) && Math.abs(B.breaths - A.breaths) >= 0.15) out.push(`<b>Nefes:</b> döngü başına ${f1(A.breaths, 2)} → ${f1(B.breaths, 2)}. ${B.breaths > A.breaths ? 'Daha sık nefes, yorgunluk/oksijen ihtiyacı arttığını gösterir; her nefes baş hareketiyle gövde hizasını bozup hızı düşürebilir.' : ''}`);
+  const ang = (nm, k) => [A[`a:${nm}:${k}`], B[`a:${nm}:${k}`]];
+  const [ea, eb] = ang('Dirsek', 'pull');
+  if (isFinite(ea) && isFinite(eb) && Math.abs(eb - ea) >= 5) out.push(`<b>Dirsek açısı (çekişte):</b> ${f1(ea, 0)}° → ${f1(eb, 0)}°. ${eb > ea ? 'Dirsek daha açık (kol daha düz) çekilmiş: “yüksek dirsek” pozisyonu kaybolmuş olabilir; bu, suyu geriye itme etkinliğini ve kulaç uzunluğunu azaltır.' : 'Dirsek daha bükük çekilmiş.'}`);
+  const [ta, tb] = ang('Gövde eğimi', 'mean');
+  if (isFinite(ta) && isFinite(tb) && Math.abs(tb - ta) >= 2) out.push(`<b>Gövde eğimi:</b> ${f1(ta)}° → ${f1(tb)}°. ${Math.abs(tb) > Math.abs(ta) ? 'Gövde yataydan daha fazla sapmış (genellikle kalçanın düşmesi); önden gelen direnç artar ve bu yavaşlamaya katkı yapabilir.' : 'Gövde daha yatay — direnç azalmış.'}`);
+  const [ka, kb] = ang('Diz', 'min');
+  if (isFinite(ka) && isFinite(kb) && Math.abs(kb - ka) >= 6) out.push(`<b>Diz açısı (en çok bükülme):</b> ${f1(ka, 0)}° → ${f1(kb, 0)}°. ${kb < ka ? 'Diz daha fazla bükülüyor: vuruş kalçadan değil dizden yapılmaya başlamış olabilir, bu da direnci artırır.' : 'Diz daha az bükülüyor.'}`);
+  if (out.length <= 2) out.push('Diğer ölçütlerde belirgin bir değişim yok (eşikler: faz ±3 puan, açı ±5°, IVV ±1,5 puan).');
+  out.push('<span class="muted">Not: Yorumlar ölçülen değişimlere dayalı olası açıklamalardır; kesin neden için sporcu, antrenör gözlemi ve tekrar testleriyle birlikte değerlendirilmelidir. Kare hızı ve kalibrasyon doğruluğu sonuçları etkiler.</span>');
+  return out;
+}
+
+function openSwimCompare(app, pl) {
+  const body = el('div', 'kin');
+  const dual = app.players.filter(p => p.loaded && p.drawings.some(x => x.type === 'stroke' && (x.events || []).length)).length >= 2;
+  body.innerHTML = `
+    <div class="kin-side">
+      <label>Karşılaştırma<select class="c-mode"><option value="laps">Bölümler (8 tuşu ile işaretlenen)</option><option value="videos" ${dual ? '' : 'disabled'}>İki video (çift ekran)</option></select></label>
+      <label class="chk"><input type="checkbox" class="c-filt" checked> Butterworth filtresi (6 Hz)</label>
+      <label class="chk"><input type="checkbox" class="c-ang" checked> Eklem açılarını göster</label>
+      <div class="kin-btns"><button class="btn" data-k="xlsx">Excel'e aktar (.xlsx)</button><button class="btn" data-k="copy">Yorumu kopyala</button></div>
+      <p class="muted small">Bölümler: kulaç işaretleyicide <kbd>8</kbd> ile her bölümün (ör. 2. 50 m) başladığı kareyi işaretle. Aynı karede bir anahtar karenin başlığı varsa bölüm adı olarak kullanılır.<br><br>Eklem açıları için <b>Yüzücü modeli</b> (I) eklemlere oturtulup <i>Noktaları takip et</i> ile takip edilmiş olmalı.</p>
+    </div>
+    <div class="kin-main" style="overflow:auto">
+      <div class="cmp-table kin-table" style="flex:none;max-height:none"></div>
+      <div class="cmp-text"></div>
+    </div>`;
+  app.modal('Yüzme karşılaştırma', body, [{ label: 'Kapat', value: null }], { wide: true });
+  const $s = c => $(c, body);
+  if (dual && !pl.drawings.some(x => x.type === 'stroke' && (x.events || []).some(e => e.k === 'lap'))) $s('.c-mode').value = 'videos';
+  let last = null;
+  const run = () => {
+    const filt = { on: $s('.c-filt').checked, fc: app.settings.filterFc || 6 };
+    const groups = swimGroups(app, pl, $s('.c-mode').value, filt);
+    if (!groups.length) { $s('.cmp-table').innerHTML = '<div class="empty">Kulaç olayı bulunamadı. Önce kulaç işaretleyiciyle (X) en az iki “Giriş” (1) işaretle.</div>'; $s('.cmp-text').innerHTML = ''; return; }
+    const unit = groups[0].pl.unit();
+    const ms = groups.map(swimGroupMetrics);
+    let rows = swimMetricRows(unit).filter(([k]) => ms.some(m => isFinite(m[k])));
+    if (!$s('.c-ang').checked) rows = rows.filter(([k]) => !k.startsWith('a:'));
+    const two = groups.length >= 2;
+    $s('.cmp-table').innerHTML = `<table><thead><tr><th style="text-align:left">Ölçüt</th>${groups.map(g => `<th>${escapeHtml(g.label)}</th>`).join('')}${two ? '<th>Değişim</th>' : ''}</tr></thead><tbody>
+      ${rows.map(([k, nm, u, dc]) => {
+        const a = ms[0][k], b = ms[ms.length - 1][k];
+        const isAng = k.startsWith('a:') || k.startsWith('ph');
+        const ch = isAng ? b - a : pctCh(a, b);
+        const chTxt = two && isFinite(ch) ? `${sgn(ch)}${fmtNum(ch, 1)}${isAng ? (k.startsWith('ph') ? ' puan' : '°') : '%'}` : '';
+        const bad = two && isFinite(ch) && ((k === 'v' || k === 'sl' || k === 'si') && ch < -2);
+        return `<tr><td style="text-align:left">${nm}${u ? ` <span class="muted">(${u})</span>` : ''}</td>${ms.map(m => `<td>${fmtNum(m[k], dc)}</td>`).join('')}${two ? `<td style="color:${bad ? '#ff6961' : 'inherit'}">${chTxt}</td>` : ''}</tr>`;
+      }).join('')}</tbody></table>`;
+    const txt = swimInterpret(groups, ms, unit);
+    $s('.cmp-text').innerHTML = `<h4 style="margin:14px 0 6px">Otomatik yorum</h4><ul class="cmp-list">${txt.map(t => `<li>${t}</li>`).join('')}</ul>`;
+    last = { groups, ms, rows, txt, unit };
+  };
+  body.addEventListener('change', run);
+  body.addEventListener('click', async e => {
+    const k = e.target.closest('[data-k]')?.dataset.k;
+    if (!k || !last) return;
+    const plain = last.txt.map(t => '• ' + t.replace(/<[^>]+>/g, '')).join('\n');
+    if (k === 'copy') { try { await navigator.clipboard.writeText(plain); app.toast('Yorum panoya kopyalandı'); } catch (err) { app.toast('Kopyalanamadı'); } }
+    if (k === 'xlsx') {
+      const r = v => (isFinite(v) ? +(+v).toFixed(3) : null);
+      const tbl = [['Ölçüt', 'Birim', ...last.groups.map(g => g.label), 'Değişim (son − ilk)'],
+        ...last.rows.map(([key, nm, u]) => { const a = last.ms[0][key], b = last.ms[last.ms.length - 1][key]; const isAng = key.startsWith('a:') || key.startsWith('ph'); return [nm, u, ...last.ms.map(m => r(m[key])), last.groups.length > 1 ? r(isAng ? b - a : pctCh(a, b)) : null]; })];
+      const sheets = [{ name: 'Karşılaştırma', rows: tbl }, { name: 'Yorum', rows: plain.split('\n').map(l => [l]) }];
+      last.groups.forEach(g => sheets.push({ name: g.label, rows: [['Döngü', 'Kol', 'Başlangıç', 'Bitiş', 'Süre (s)', 'Frekans', 'Kulaç uz.', 'Hız', 'IVV', 'Vuruş', 'Nefes'], ...g.cyc.map(c => [c.n, c.s === 'L' ? 'Sol' : 'Sağ', c.f0, c.f1, r(c.dur), r(c.rate), r(c.sl), r(c.v), r(c.ivv), c.kicks, c.breaths])] }));
+      download(xlsxBlob(sheets), `${baseName(pl.file?.name)}_yuzme_karsilastirma.xlsx`);
+    }
+  });
   run();
 }

@@ -201,3 +201,6 @@ textarea.wide { width: 100%; resize: vertical; }
 .ev-list:empty { display: none; }
 .ev-row { display: flex; align-items: center; gap: 7px; padding: 3px 7px; cursor: pointer; font-size: 12px; }
 .ev-row:hover { background: #26262d; }
+.cmp-list { margin: 0; padding-left: 18px; line-height: 1.6; -webkit-user-select: text; user-select: text; }
+.cmp-list li { margin-bottom: 6px; }
+.cmp-table td:first-child, .cmp-table th:first-child { position: sticky; left: 0; background: #202026; }

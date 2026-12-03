@@ -53,7 +53,9 @@ const SWIM_PHASES = [
   { k: 'exit', n: 'Çıkış', key: '5', c: '#ff375f', d: 'Elin sudan çıkışı / toparlanma başlangıcı' },
   { k: 'kick', n: 'Bacak vuruşu', key: '6', c: '#bf5af2', d: 'Bacak vuruşu (aşağı vuruşun sonu)' },
   { k: 'breath', n: 'Nefes', key: '7', c: '#ffffff', d: 'Nefes alma' },
+  { k: 'lap', n: 'Bölüm başı', key: '8', c: '#ffd60a', d: 'Karşılaştırılacak bölümün başlangıcı (ör. 1. 50 m, 2. 50 m)' },
 ];
+const SWIM_SINGLE = new Set(['kick', 'breath', 'lap']);
 const SWIM_PHASE = Object.fromEntries(SWIM_PHASES.map(p => [p.k, p]));
 /* döngü içi faz aralıkları: [isim, başlangıç olayı, bitiş olayı] */
 const SWIM_SEGMENTS = [
