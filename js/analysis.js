@@ -586,17 +586,17 @@ function swimHipSource(pl) {
 /* Gruplar: her biri { label, pl, cyc } */
 function swimGroups(app, pl, mode, filt) {
   const groups = [];
-  const mk = (p, label, filter) => {
-    const d = p.drawings.find(x => x.type === 'stroke' && (x.events || []).length);
+  const mk = (p, label, filter, f0 = 0, f1 = p.frameCount) => {
+    const d = p.drawings.find(x => x.type === 'stroke' && ((x.events || []).length || x.auto));
     if (!d) return null;
     const A = swimAnalysis(p, d, swimHipSource(p), filt);
-    return { label, pl: p, d, A, cyc: A.cyc.filter(c => !c.skip).filter(filter || (() => true)) };
+    return { label, pl: p, d, A, f0, f1, cyc: A.cyc.filter(c => !c.skip).filter(filter || (() => true)) };
   };
   if (mode === 'videos') {
     app.players.filter(p => p.loaded).forEach((p, i) => { const g = mk(p, `${i + 1}. video · ${baseName(p.file.name)}`); if (g) groups.push(g); });
     return groups;
   }
-  const d = pl.drawings.find(x => x.type === 'stroke' && (x.events || []).length);
+  const d = pl.drawings.find(x => x.type === 'stroke' && ((x.events || []).length || x.auto));
   if (!d) return groups;
   const laps = (d.events || []).filter(e => e.k === 'lap').map(e => e.f).sort((a, b) => a - b);
   if (!laps.length) { const g = mk(pl, 'Tümü'); if (g) groups.push(g); return groups; }
@@ -605,8 +605,8 @@ function swimGroups(app, pl, mode, filt) {
     const f1 = i + 1 < bounds.length ? bounds[i + 1] : Infinity;
     const kf = pl.keyframes.find(k => k.f === f0 && k.title);
     const label = kf ? kf.title : laps[0] > 0 ? (i === 0 ? 'Başlangıç' : `${i}. bölüm`) : `${i + 1}. bölüm`;
-    const g = mk(pl, label, c => c.f0 >= f0 && c.f0 < f1);
-    if (g && g.cyc.length) groups.push(g);
+    const g = mk(pl, label, c => c.f0 >= f0 && c.f0 < f1, f0, Math.min(f1, pl.frameCount));
+    if (g && (g.cyc.length || g.d.auto)) groups.push(g);
   });
   return groups;
 }
@@ -621,6 +621,16 @@ function swimGroupMetrics(g) {
   for (const [nm] of [...SW_ANGLES, ...SW_REFS]) {
     for (const k of ['mean', 'min', 'max', 'pull', 'push', 'catch']) m[`a:${nm}:${k}`] = meanOf(c.map(x => (x.ang && x.ang[nm] ? x.ang[nm][k] : NaN)));
   }
+  // Mesafe işaretlerinden bölüm hızı (hareketli kamerada en güvenilir hız)
+  const ev = g.d.events || [], fpsV = g.pl.fps;
+  const mk = ev.filter(e => e.k === 'dist' && isFinite(e.m) && e.f >= g.f0 && e.f <= g.f1).sort((a, b) => a.f - b.f);
+  if (mk.length >= 2) m.v = (mk[mk.length - 1].m - mk[0].m) / ((mk[mk.length - 1].f - mk[0].f) / fpsV);
+  // Otomatik frekans: bölümde 3'ten az döngü el ile işaretliyse onu kullan
+  const laps = ev.filter(e => e.k === 'lap').map(e => e.f / fpsV);
+  const R = autoRate(g.d.auto, g.f0 / fpsV, g.f1 / fpsV, t => laps.some(l => l > 0.5 && Math.abs(t - l) < 4.5));
+  m.rateAuto = R.rate; m.autoN = R.n;
+  if (c.length < 3 && isFinite(R.rate)) { m.rate = R.rate; m.dur = 60 / R.rate; m.rateSrc = 'otomatik'; }
+  if (isFinite(m.v) && isFinite(m.rate) && (m.rateSrc || mk.length >= 2)) { m.sl = m.v / (m.rate / 60); m.si = m.v * m.sl; }
   void fps;
   return m;
 }
@@ -630,6 +640,7 @@ function swimMetricRows(unit, segs = SWIM_SEGMENTS) {
     ['si', 'Kulaç indeksi', `${unit}²/s`, 2], ['ivv', 'Döngü içi hız değişimi (IVV)', '%', 1], ['dur', 'Döngü süresi', 's', 2],
     ...segs.map(([nm], i) => ['ph' + i, `${nm} evresi`, '% döngü', 1]),
     ['kicks', 'Döngü başına bacak vuruşu', '', 1], ['breaths', 'Döngü başına nefes', '', 2],
+    ['rateAuto', 'Kulaç frekansı (otomatik tarama)', 'döngü/dk', 1], ['autoN', 'Otomatik frekans penceresi', '', 0],
   ];
   for (const [nm] of SW_ANGLES) rows.push([`a:${nm}:catch`, `${nm} açısı – kavramada`, '°', 0], [`a:${nm}:pull`, `${nm} açısı – çekişte`, '°', 0], [`a:${nm}:push`, `${nm} açısı – itişte`, '°', 0], [`a:${nm}:min`, `${nm} açısı – en küçük`, '°', 0], [`a:${nm}:max`, `${nm} açısı – en büyük`, '°', 0]);
   for (const [nm] of SW_REFS) rows.push([`a:${nm}:mean`, `${nm} (ortalama)`, '°', 1]);
@@ -654,7 +665,7 @@ function swimInterpret(groups, ms, unit) {
     // v = frekans × uzunluk → log katkıları
     const lsr = Math.log(B.rate / A.rate), lsl = Math.log(B.sl / A.sl), tot = lsr + lsl;
     const shSR = tot ? (lsr / tot) * 100 : NaN;
-    out.push(`<b>Hızın bileşenleri</b> (hız = kulaç frekansı × kulaç uzunluğu): frekans ${sgn(dsr)}${f1(dsr)}%, kulaç uzunluğu ${sgn(dsl)}${f1(dsl)}%.`);
+    out.push(`<b>Hızın bileşenleri</b> (hız = kulaç frekansı × kulaç uzunluğu): frekans ${sgn(dsr)}${f1(dsr)}%, kulaç uzunluğu ${sgn(dsl)}${f1(dsl)}%.${A.rateSrc || B.rateSrc ? ' Frekans otomatik taramadan (bölümün tamamı), kulaç uzunluğu bu frekans ve mesafe işaretlerinden gelen hızla hesaplandı.' : ''}`);
     if (dv < 0) {
       if (dsl < 0 && dsr >= 0) out.push('Sporcu kulaç frekansını koruyup/artırırken her kulaçta daha az ilerlemiş. Bu, yorgunlukta sık görülen bir desen: kavrama ve itiş gücü azalınca kulaç uzunluğu kısalır, sporcu bunu daha sık kulaçla telafi etmeye çalışır.');
       else if (dsr < 0 && dsl >= 0) out.push('Yavaşlama esas olarak kulaç frekansındaki düşüşten kaynaklanıyor; kulaç uzunluğu korunmuş. Tempo düşmüş — kol toparlanmasının veya döngünün uzaması (yorgunluk ya da tempo stratejisi) olası nedenler.');
@@ -759,4 +770,153 @@ function openSwimCompare(app, pl) {
     }
   });
   run();
+}
+
+/* ---------------- Otomatik kulaç frekansı (hareketli kamerada da çalışır) ----------------
+   Video hızlandırılmış oynatılırken her karede "su rengi olmayan" (ten, mayo) piksel sayısı ölçülür.
+   Kol ve bacaklar her döngüde açılıp kapandığı için bu sayı döngü süresiyle salınır; 6 s'lik
+   pencerelerde otokorelasyonun ilk belirgin tepesi döngü süresini verir. */
+function swimFeature(d8) {
+  let s = 0;
+  for (let i = 0; i < d8.length; i += 4) { const r = d8[i], g = d8[i + 1], b = d8[i + 2]; if (r > 120 && r > b - 5 && r > g - 5 && g > 70) s++; }
+  return s;
+}
+async function autoStrokeScan(app, pl) {
+  const t0 = pl.zone[0] / pl.fps, t1 = pl.zone[1] / pl.fps;
+  const prog = app.progress('Kulaç frekansı taranıyor…');
+  const W = 240, H = 135;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d', { willReadFrequently: true });
+  const v = document.createElement('video');
+  v.muted = true; v.playsInline = true; v.className = 'hidden-video'; v.src = pl.url;
+  document.body.appendChild(v);
+  const out = [];
+  try {
+    await new Promise((res, rej) => { v.addEventListener('loadeddata', res, { once: true }); v.addEventListener('error', rej, { once: true }); });
+    v.currentTime = t0;
+    await new Promise(r => v.addEventListener('seeked', r, { once: true }));
+    if ('requestVideoFrameCallback' in v) {
+      await new Promise(res => {
+        const cb = (now, meta) => {
+          if (prog.cancelled || meta.mediaTime >= t1 || v.ended) { v.pause(); res(); return; }
+          x.drawImage(v, 0, 0, W, H);
+          out.push([meta.mediaTime, swimFeature(x.getImageData(0, 0, W, H).data)]);
+          prog.set((meta.mediaTime - t0) / (t1 - t0), `${fmtNum(meta.mediaTime, 1)} / ${fmtNum(t1, 1)} s`);
+          v.requestVideoFrameCallback(cb);
+        };
+        v.requestVideoFrameCallback(cb);
+        v.addEventListener('ended', res, { once: true });
+        v.playbackRate = 2;
+        v.play().catch(res);
+      });
+    }
+    // Hızlı oynatma çalışmadıysa veya boşluk kaldıysa: kare kare (yavaş ama kesin)
+    const gaps = [];
+    for (let i = 1; i < out.length; i++) if (out[i][0] - out[i - 1][0] > 0.3) gaps.push([out[i - 1][0], out[i][0]]);
+    if (!out.length) gaps.push([t0, t1]);
+    for (const [a, b] of gaps) {
+      for (let t = a + 0.05; t < b && !prog.cancelled; t += 0.05) {
+        v.currentTime = t;
+        await new Promise(r => v.addEventListener('seeked', r, { once: true }));
+        x.drawImage(v, 0, 0, W, H);
+        out.push([t, swimFeature(x.getImageData(0, 0, W, H).data)]);
+        prog.set((t - t0) / (t1 - t0), `boşluk dolduruluyor: ${fmtNum(t, 1)} s`);
+      }
+    }
+  } finally { v.remove(); prog.close(); }
+  if (prog.cancelled) return null;
+  out.sort((a, b) => a[0] - b[0]);
+  return autoStrokeWindows(out, t0, t1);
+}
+function autoStrokeWindows(samples, t0, t1, winLen = 6, step = 3) {
+  const dt = 0.05, g = [];
+  let j = 0;
+  for (let t = t0; t <= t1 + 1e-9; t += dt) {
+    while (j < samples.length - 2 && samples[j + 1][0] < t) j++;
+    const a = samples[j], b = samples[j + 1] || a;
+    g.push(t <= a[0] || b[0] === a[0] ? a[1] : a[1] + ((b[1] - a[1]) * (t - a[0])) / (b[0] - a[0]));
+  }
+  const win = [];
+  for (let ts = t0; ts + winLen <= t1 + 1e-9; ts += step) {
+    const a = Math.round((ts - t0) / dt), b = Math.round((ts + winLen - t0) / dt);
+    const z0 = g.slice(a, b), m = z0.reduce((p, q) => p + q, 0) / z0.length, z = z0.map(q => q - m);
+    const lo = Math.round(0.8 / dt), hi = Math.round(2.2 / dt), ac = [];
+    for (let lag = lo; lag <= hi; lag++) { let A = 0, B = 0; for (let i = 0; i + lag < z.length; i++) { A += z[i] * z[i + lag]; B += z[i] * z[i]; } ac.push(B ? A / B : 0); }
+    let per = null, r = null;
+    for (let i = 1; i < ac.length - 1; i++) if (ac[i] > ac[i - 1] && ac[i] >= ac[i + 1] && ac[i] > 0.25) {
+      const d = ac[i - 1] - 2 * ac[i] + ac[i + 1];
+      per = (lo + i + (d < 0 ? (0.5 * (ac[i - 1] - ac[i + 1])) / d : 0)) * dt; r = ac[i]; break;
+    }
+    win.push([+(ts + winLen / 2).toFixed(2), per && +per.toFixed(3), r && +r.toFixed(2), 0, '']);
+  }
+  // eleme: zayıf sinyal, kapsam dışı, komşu pencerelerin ortancasından %15+ sapma (alt/üst harmonik)
+  win.forEach(w => { if (!w[1]) w[4] = 'sinyal yok'; else if (w[2] < 0.35) w[4] = 'zayıf sinyal'; });
+  win.forEach((w, i) => {
+    if (w[4]) return;
+    const nb = win.slice(Math.max(0, i - 3), i + 4).filter((q, k) => q !== w && !q[4]).map(q => q[1]).sort((p, q) => p - q);
+    if (nb.length >= 2) { const med = nb[nb.length >> 1]; if (Math.abs(w[1] / med - 1) > 0.15) w[4] = 'komşulardan sapma'; }
+  });
+  win.forEach(w => { w[3] = w[4] ? 0 : 1; });
+  return { win, at: new Date().toISOString() };
+}
+/* [t0, t1] (s) aralığındaki kullanılabilir pencerelerin ortalama frekansı */
+function autoRate(auto, t0, t1, excl) {
+  if (!auto) return { rate: NaN, n: 0 };
+  const ws = auto.win.filter(w => w[3] && w[0] - 3 >= t0 && w[0] + 3 <= t1 && !(excl && excl(w[0])));
+  return { rate: ws.length ? meanOf(ws.map(w => 60 / w[1])) : NaN, n: ws.length };
+}
+
+function openAutoStroke(app, pl) {
+  const d = pl.strokeDrawing(true);
+  const show = () => {
+    const A = d.auto;
+    const fps = pl.fps;
+    const laps = (d.events || []).filter(e => e.k === 'lap').map(e => e.f / fps).sort((a, b) => a - b);
+    const bounds = laps.length ? (laps[0] > 0.5 ? [0, ...laps] : laps) : [0];
+    const near = t => laps.some(l => Math.abs(t - l) < 4.5); // dönüş çevresi
+    const rows = bounds.map((b0, i) => {
+      const b1 = i + 1 < bounds.length ? bounds[i + 1] : pl.frameCount / fps;
+      const kf = pl.keyframes.find(k => Math.abs(k.f / fps - b0) < 0.05 && k.title);
+      const R = autoRate(A, b0, b1, near);
+      return { label: kf ? kf.title : (laps.length ? `${i + 1}. bölüm` : 'Tüm video'), b0, b1, ...R };
+    });
+    const used = A.win.filter(w => w[3]);
+    const body = el('div', 'kin');
+    body.innerHTML = `<div class="kin-side">
+        <div class="kin-stats">${rows.map(r => `<div class="stat"><span>${escapeHtml(r.label)}</span><b>${fmtNum(r.rate, 1)}</b><span>döngü/dk · ${r.n} pencere</span></div>`).join('')}</div>
+        <p class="muted small">${used.length}/${A.win.length} pencere kullanıldı. Elenenler: zayıf sinyal, sinyal yok veya komşularından %15'ten fazla sapan (yarım/çift periyot hatası). Bölümler <kbd>8</kbd> (bölüm başı) işaretlerinden; dönüşün ±4,5 s çevresi hariç.</p>
+        <p class="muted small">Bu değerler Yüzme karşılaştırmasında, bir bölümde 3'ten az döngü el ile işaretlendiğinde otomatik kullanılır.</p>
+        <div class="kin-btns"><button class="btn" data-k="rescan">Yeniden tara</button><button class="btn" data-k="xlsx">Excel'e aktar</button></div></div>
+      <div class="kin-main"><canvas class="kin-chart"></canvas><div class="kin-table"></div></div>`;
+    app.modal('Otomatik kulaç frekansı', body, [{ label: 'Kapat', value: null }], { wide: true });
+    const cv = $('.kin-chart', body);
+    const drawIt = () => drawChart(cv, {
+      x: used.map(w => w[0]), series: [{ y: used.map(w => 60 / w[1]), color: SWIM_PHASE.entry.c }],
+      xLabel: 'Video zamanı (s)', yLabel: 'Kulaç frekansı (döngü/dk)',
+      vlines: laps.map(t => ({ x: t, color: SWIM_PHASE.lap.c, w: 2 })),
+    });
+    drawIt();
+    const ro = new ResizeObserver(drawIt); ro.observe(cv);
+    $('.kin-table', body).innerHTML = `<table><thead><tr><th>Pencere ortası (s)</th><th>Döngü süresi (s)</th><th>Frekans (döngü/dk)</th><th>r</th><th>Durum</th></tr></thead><tbody>${A.win.map(w => `<tr data-f="${Math.round(w[0] * fps)}"${w[3] ? '' : ' class="muted"'}><td>${fmtNum(w[0], 1)}</td><td>${fmtNum(w[1], 3)}</td><td>${w[1] ? fmtNum(60 / w[1], 1) : '–'}</td><td>${fmtNum(w[2], 2)}</td><td>${w[3] ? 'kullanıldı' : escapeHtml(w[4])}</td></tr>`).join('')}</tbody></table>`;
+    body.addEventListener('click', async e => {
+      const f = e.target.closest('[data-f]');
+      if (f) { pl.pause(); pl.seek(+f.dataset.f); return; }
+      const k = e.target.closest('[data-k]')?.dataset.k;
+      if (k === 'rescan') { ro.disconnect(); $('#modal-root [data-close]')?.click(); run(); }
+      if (k === 'xlsx') download(xlsxBlob([
+        { name: 'Bölümler', rows: [['Bölüm', 'Başlangıç (s)', 'Bitiş (s)', 'Frekans (döngü/dk)', 'Pencere'], ...rows.map(r => [r.label, +r.b0.toFixed(2), +r.b1.toFixed(2), isFinite(r.rate) ? +r.rate.toFixed(2) : null, r.n])] },
+        { name: 'Pencereler', rows: [['Pencere ortası (s)', 'Döngü süresi (s)', 'Frekans (döngü/dk)', 'Otokorelasyon r', 'Kullanıldı', 'Neden'], ...A.win.map(w => [w[0], w[1], w[1] ? +(60 / w[1]).toFixed(2) : null, w[2], w[3] ? 'evet' : 'hayır', w[4]])] },
+      ]), `${baseName(pl.file?.name)}_otomatik_frekans.xlsx`);
+    });
+  };
+  const run = async () => {
+    pl.pause();
+    const res = await autoStrokeScan(app, pl);
+    if (!res) return;
+    pl.pushUndo();
+    d.auto = res;
+    pl.changed();
+    show();
+  };
+  if (d.auto && d.auto.win && d.auto.win.length) show(); else run();
 }

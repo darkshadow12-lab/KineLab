@@ -848,6 +848,27 @@ class Player {
     }
     this.changed();
   }
+  /* D: tahmini bir sonraki döngüye atla (el ile işaretlemeyi hızlandırır) */
+  jumpCycle(dir) {
+    const d = this.strokeDrawing(false);
+    if (!d) { this.app.toast('Önce kulaç işaretleyiciyi (X) ekle'); return; }
+    const t = this.frame / this.fps;
+    let per = NaN;
+    if (d.auto && d.auto.win) {
+      const ws = d.auto.win.filter(w => w[3]).sort((a, b) => Math.abs(a[0] - t) - Math.abs(b[0] - t));
+      if (ws.length) per = ws[0][1];
+    }
+    if (!isFinite(per)) {
+      const cyc = strokeSummary(d, Infinity, this.fps).cycles.map(c => c.dur).sort((a, b) => a - b);
+      if (cyc.length) per = cyc[cyc.length >> 1];
+    }
+    if (!isFinite(per)) { this.app.toast('Döngü süresi bilinmiyor: birkaç döngü işaretle veya otomatik frekans taraması yap'); return; }
+    const entries = (d.events || []).filter(e => e.k === 'entry').map(e => e.f);
+    const base = dir > 0 ? entries.filter(f => f <= this.frame && this.frame - f < per * 2 * this.fps).pop() : null;
+    this.pause();
+    this.seek((base ?? this.frame) + dir * Math.round(per * this.fps));
+    this.app.toast(`${dir > 0 ? '+' : '−'}${fmtNum(per, 2)} s (tahmini döngü)`, 1200);
+  }
   toggleStrokeSide() {
     const d = this.strokeDrawing(false);
     if (!d) return;

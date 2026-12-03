@@ -245,6 +245,7 @@ class App {
         ['Kinematik grafikler ve veri…', 'B', () => openAnalysis(this, this.active)],
         ['Yüzme analizi (kulaç, hız, fazlar)…', '', () => openSwim(this, this.active)],
         ['Yüzme karşılaştırma (bölüm / iki video)…', '', () => openSwimCompare(this, this.active)],
+        ['Otomatik kulaç frekansı (tarama)…', '', () => this.needVideo() && openAutoStroke(this, this.active)],
         ['Kalibrasyon…', '', () => this.showTab('calib')],
         ['Koordinat orijinini ayarla', '', () => this.startOrigin()],
         ['Eksenleri göster / gizle', '', () => { const c = this.active.calib; c.showAxes = !c.showAxes; this.active.changed(); this.refreshCalib(); }],
@@ -402,6 +403,8 @@ class App {
         + `<div class="ev-list">${[...(d.events || [])].sort((a, b) => b.f - a.f).slice(0, 40).map(e => `<div class="ev-row" data-ef="${e.f}" data-ek="${e.k}" data-es="${e.s}"><span class="swatch" style="background:${SWIM_PHASE[e.k].c}"></span><span>#${e.f}</span><span>${phName(d, e.k)}${e.k === 'dist' ? ' ' + fmtNum(e.m, 1) + ' m' : ''}</span><span class="muted small">${SWIM_SINGLE.has(e.k) || both ? '' : e.s === 'L' ? 'sol' : 'sağ'}</span><span class="sp"></span><button class="ib sm" data-evdel title="Sil">${ICONS.close}</button></div>`).join('')}</div>`
         + `<button class="btn wide primary" data-x="swim">🏊 Yüzme analizi…</button>`
         + `<button class="btn wide" data-x="swimcmp">⚖️ Bölümleri / videoları karşılaştır…</button>`
+        + `<button class="btn wide" data-x="autosr">⚡ Otomatik kulaç frekansı${d.auto ? ' (tarandı)' : ''}…</button>`
+        + `<div class="note"><kbd>D</kbd> tahmini bir sonraki döngüye atlar (<kbd>⇧D</kbd> geri): bir süzülme başı/giriş işaretle, <kbd>D</kbd> ile ilerle, birkaç kare düzelt, tekrar işaretle.</div>`
         + `<div class="note">Videoyu kare kare ilerlet (← →). Olayın olduğu karede ilgili tuşa bas: 1 giriş, 2 kavrama, 3 çekiş, 4 itiş, 5 çıkış, 6 bacak vuruşu, 7 nefes, 8 bölüm başı (ör. 2. 50 m), 9 mesafe işareti (baş bilinen bir havuz işaretini geçerken — kamera hareketliyse hız buradan hesaplanır). Aynı tuşa aynı karede tekrar basmak işareti kaldırır.</div>`;
     }
     if (T === 'grid') {
@@ -483,6 +486,7 @@ class App {
       if (x === 'kin') openAnalysis(this, p, d);
       if (x === 'swim') openSwim(this, p);
       if (x === 'swimcmp') openSwimCompare(this, p);
+      if (x === 'autosr') openAutoStroke(this, p);
       if (x === 'sideR' || x === 'sideL') { d.side = x === 'sideL' ? 'L' : 'R'; p.changed(); this.refreshProps(); }
     }));
   }
@@ -1063,6 +1067,7 @@ class App {
       if (e.key === '0') { p.toggleStrokeSide(); if (this.tab === 'props') this.refreshProps(); return; }
       const k = e.key.toUpperCase();
       if (k === 'K') { p.addKeyframe(p.frame); return; }
+      if (k === 'D') { p.jumpCycle(e.shiftKey ? -1 : 1); return; }
       if (k === 'F') { p.resetView(); return; }
       if (k === 'B') { openAnalysis(this, p); return; }
       const t = TOOLS.find(x => x !== '|' && x.key === k);
@@ -1138,7 +1143,7 @@ class App {
         ${k('↑ ↓', 'Hızı artır / azalt')}${k('Home End', 'Çalışma alanı başı / sonu')}${k('[ ]', 'Çalışma alanı başlangıç / bitiş')}
         ${k('K', 'Anahtar kare ekle')}${k('⌘ Z / ⇧⌘Z', 'Geri al / yinele')}${k('⌫', 'Seçili çizimi sil')}${k('⌘ D', 'Çoğalt')}
         ${k('⌘ kaydır / kıstır', 'Yakınlaştır')}${k('F', 'Sığdır')}${k('⌥ + sürükle', 'Kaydır')}${k('⇧ + sürükle', 'Açıyı 45°\'ye kilitle')}
-        ${k('B', 'Kinematik grafikler')}${k('1 … 7', 'Yüzme: giriş, kavrama, çekiş, itiş, çıkış, vuruş, nefes')}${k('8', 'Yüzme: bölüm başı (karşılaştırma için)')}${k('9', 'Yüzme: mesafe işareti (hareketli kamera)')}${k('0', 'Yüzme: sağ/sol kol')}${k('Tab', 'Etkin ekranı değiştir')}${k('⌘ S', 'Projeyi kaydet')}${k('⇧⌘E', 'Kareyi PNG kaydet')}
+        ${k('B', 'Kinematik grafikler')}${k('1 … 7', 'Yüzme: giriş, kavrama, çekiş, itiş, çıkış, vuruş, nefes')}${k('8', 'Yüzme: bölüm başı (karşılaştırma için)')}${k('9', 'Yüzme: mesafe işareti (hareketli kamera)')}${k('D / ⇧D', 'Yüzme: tahmini sonraki / önceki döngü')}${k('0', 'Yüzme: sağ/sol kol')}${k('Tab', 'Etkin ekranı değiştir')}${k('⌘ S', 'Projeyi kaydet')}${k('⇧⌘E', 'Kareyi PNG kaydet')}
         ${TOOLS.filter(t => t !== '|').map(t => k(t.key, t.name)).join('')}
       </table></div></div>`, [{ label: 'Kapat', value: true, primary: true }], { wide: true });
   }
