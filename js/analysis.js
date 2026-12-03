@@ -606,7 +606,8 @@ function swimGroups(app, pl, mode, filt) {
     const kf = pl.keyframes.find(k => k.f === f0 && k.title);
     const label = kf ? kf.title : laps[0] > 0 ? (i === 0 ? 'Başlangıç' : `${i}. bölüm`) : `${i + 1}. bölüm`;
     const g = mk(pl, label, c => c.f0 >= f0 && c.f0 < f1, f0, Math.min(f1, pl.frameCount));
-    if (g && (g.cyc.length || g.d.auto)) groups.push(g);
+    // içinde ne döngü ne otomatik frekans penceresi olan bölümü (ör. starttan önceki kısım) atla
+    if (g && (g.cyc.length || autoRate(g.d.auto, f0 / pl.fps, Math.min(f1, pl.frameCount) / pl.fps).n)) groups.push(g);
   });
   return groups;
 }
@@ -678,6 +679,10 @@ function swimInterpret(groups, ms, unit) {
       else if (dsr < 0 && dsl < 0) out.push(`Hem frekans hem kulaç uzunluğu azalmış; düşüşün yaklaşık %${f1(Math.min(100, Math.max(0, shSR)), 0)}'i frekanstan, %${f1(Math.min(100, Math.max(0, 100 - shSR)), 0)}'i kulaç uzunluğundan geliyor. Genel bir yorgunluk tablosuyla uyumlu.`);
     }
   }
+  // start (0 m) içeren bölüm: dalış/duvardan itilme hızı ve kulaç uzunluğunu şişirir
+  const hasStart = g => (g.d.events || []).some(e => e.k === 'dist' && e.m === 0 && e.f >= g.f0 && e.f < g.f1);
+  const startG = groups.filter(hasStart).map(g => g.label);
+  if (startG.length) out.push(`<b>Dikkat:</b> “${startG.map(escapeHtml).join('”, “')}” startı (dalış veya duvardan itilme) içeriyor; bu bölümün hızı ve kulaç uzunluğu bu yüzden yüksek görünür. Bölümler arası tekniği karşılaştırırken <b>kulaç frekansını</b> esas al; hız farkının bir kısmı starttan gelir.`);
   const dsi = pctCh(A.si, B.si);
   if (isFinite(dsi) && Math.abs(dsi) > 3) out.push(`<b>Kulaç indeksi</b> ${sgn(dsi)}${f1(dsi)}% değişti (${f1(A.si, 2)} → ${f1(B.si, 2)}). Kulaç indeksi yüzme verimliliğinin göstergesidir; ${dsi < 0 ? 'azalması tekniğin/verimliliğin bozulduğunu düşündürür.' : 'artması verimliliğin iyileştiğini gösterir.'}`);
   if (isFinite(A.ivv) && isFinite(B.ivv) && Math.abs(B.ivv - A.ivv) > 1.5) out.push(`<b>Döngü içi hız dalgalanması (IVV)</b> %${f1(A.ivv)} → %${f1(B.ivv)}. ${B.ivv > A.ivv ? 'Artış, itici evreler arasında daha fazla hız kaybı olduğunu gösterir: kavrama gecikmesi, kollar arası koordinasyonun bozulması veya gövdenin daha fazla direnç oluşturması olası nedenler.' : 'Azalma daha akıcı ve sürekli bir itiş anlamına gelir.'}`);
@@ -835,9 +840,14 @@ async function autoStrokeScan(app, pl) {
   }
   if (prog.cancelled) return null;
   out.sort((a, b) => a[0] - b[0]);
-  return autoStrokeWindows(out, t0, t1);
+  const res = autoStrokeWindows(out, t0, t1, 6, 3, pl.strokeDrawing(false)?.style || app.settings.swimStyle);
+  // ham örnekler projede saklanır: algoritma geliştiğinde video yeniden taranmadan yeniden hesaplanabilir
+  res.samples = out.map(o => [Math.round(o[0] * 1000) / 1000, o[1]]);
+  res.t0 = t0; res.t1 = t1;
+  return res;
 }
-function autoStrokeWindows(samples, t0, t1, winLen = 6, step = 3) {
+function autoStrokeWindows(samples, t0, t1, winLen = 6, step = 3, style = 'breast') {
+  const alt = style === 'free' || style === 'back';
   const dt = 0.05, g = [];
   let j = 0;
   for (let t = t0; t <= t1 + 1e-9; t += dt) {
@@ -849,27 +859,44 @@ function autoStrokeWindows(samples, t0, t1, winLen = 6, step = 3) {
   const k = Math.round(1.25 / dt), gd = g.map((q, i) => { let sm = 0, n = 0; for (let p = i - k; p <= i + k; p++) if (p >= 0 && p < g.length) { sm += g[p]; n++; } return q - sm / n; });
   const period = (arr, a, b) => {
     const z0 = arr.slice(a, b), m = z0.reduce((p, q) => p + q, 0) / z0.length, z = z0.map(q => q - m);
-    const lo = Math.round(0.8 / dt), hi = Math.round(2.2 / dt), ac = [];
+    const lo = Math.round(0.5 / dt), hi = Math.round(2.8 / dt), ac = [];
     for (let lag = lo; lag <= hi; lag++) { let A = 0, B = 0; for (let i = 0; i + lag < z.length; i++) { A += z[i] * z[i + lag]; B += z[i] * z[i]; } ac.push(B ? A / B : 0); }
-    for (let i = 1; i < ac.length - 1; i++) if (ac[i] > ac[i - 1] && ac[i] >= ac[i + 1] && ac[i] > 0.25) {
+    const peaks = [];
+    for (let i = 1; i < ac.length - 1; i++) if (ac[i] > ac[i - 1] && ac[i] >= ac[i + 1] && ac[i] > 0.15) {
       const d = ac[i - 1] - 2 * ac[i] + ac[i + 1];
-      return [(lo + i + (d < 0 ? (0.5 * (ac[i - 1] - ac[i + 1])) / d : 0)) * dt, ac[i]];
+      peaks.push([(lo + i + (d < 0 ? (0.5 * (ac[i - 1] - ac[i + 1])) / d : 0)) * dt, ac[i]]);
     }
-    return [null, null];
+    // döngü 0,8–2,2 s aralığında aranır; serbest/sırtüstünde tek kol kulacı (yarım döngü) ilk tepe olabilir:
+    // tepe < 1 s ve iki katında da tepe varsa iki katını al
+    let pk = peaks.find(q => q[0] >= 0.8 && q[0] <= 2.2);
+    if (pk && alt && pk[0] < 1.0) { const dbl = peaks.find(q => Math.abs(q[0] / (2 * pk[0]) - 1) < 0.15); if (dbl) pk = dbl; }
+    if (!pk && alt) { const half = peaks.find(q => q[0] >= 0.5 && q[0] < 0.8); if (half) { const dbl = peaks.find(q => Math.abs(q[0] / (2 * half[0]) - 1) < 0.15); if (dbl) pk = dbl; } }
+    return pk ? [pk[0], pk[1]] : [null, null];
   };
   const win = [];
   for (let ts = t0; ts + winLen <= t1 + 1e-9; ts += step) {
     const a = Math.round((ts - t0) / dt), b = Math.round((ts + winLen - t0) / dt);
     let [per, r] = period(g, a, b), note = '';
-    if (!per || r < 0.35) { const [p2, r2] = period(gd, a, b); if (p2 && r2 >= 0.35) { per = p2; r = r2; note = 'yumuşatılmış'; } }
+    if (!per || r < 0.35) { const [p2, r2] = period(gd, a, b); if (p2 && r2 > (r || 0)) { per = p2; r = r2; note = 'yumuşatılmış'; } }
     win.push([+(ts + winLen / 2).toFixed(2), per && +per.toFixed(3), r && +r.toFixed(2), 0, '', note]);
   }
   // eleme: zayıf sinyal, kapsam dışı, komşu pencerelerin ortancasından %15+ sapma (alt/üst harmonik)
-  win.forEach(w => { if (!w[1]) w[4] = 'sinyal yok'; else if (w[2] < 0.35) w[4] = 'zayıf sinyal'; });
+  // güçlü pencerelerin ortancası; zayıf (0,18–0,35) pencere bununla %10 içinde uyuşuyorsa kabul (uzlaşma)
+  const strong = win.filter(w => w[1] && w[2] >= 0.35).map(w => w[1]).sort((p, q) => p - q);
+  const medS = strong.length ? strong[strong.length >> 1] : NaN;
+  win.forEach(w => {
+    if (!w[1]) w[4] = 'sinyal yok';
+    else if (w[2] < 0.35) {
+      const nb = win.filter(q => q !== w && q[1] && q[2] >= 0.35 && Math.abs(q[0] - w[0]) <= 12).map(q => q[1]).sort((p, q) => p - q);
+      const ref = nb.length >= 2 ? nb[nb.length >> 1] : medS;
+      if (w[2] >= 0.18 && isFinite(ref) && Math.abs(w[1] / ref - 1) <= 0.10) w[5] = (w[5] ? w[5] + ', ' : '') + 'uzlaşma'; else w[4] = 'zayıf sinyal';
+    }
+  });
   win.forEach((w, i) => {
     if (w[4]) return;
     const nb = win.slice(Math.max(0, i - 3), i + 4).filter((q, k) => q !== w && !q[4]).map(q => q[1]).sort((p, q) => p - q);
-    if (nb.length >= 2) { const med = nb[nb.length >> 1]; if (Math.abs(w[1] / med - 1) > 0.15) w[4] = 'komşulardan sapma'; }
+    const med = nb.length >= 2 ? nb[nb.length >> 1] : medS; // komşu azsa (start, dönüş) genel ortancaya göre
+    if (isFinite(med) && Math.abs(w[1] / med - 1) > 0.15) w[4] = nb.length >= 2 ? 'komşulardan sapma' : 'genel ortancadan sapma';
   });
   win.forEach(w => { w[3] = w[4] ? 0 : 1; if (w[3] && w[5]) w[4] = w[5]; w.length = 5; });
   return { win, at: new Date().toISOString() };
@@ -901,7 +928,7 @@ function openAutoStroke(app, pl) {
         <div class="kin-stats">${rows.map(r => `<div class="stat"><span>${escapeHtml(r.label)}</span><b>${fmtNum(r.rate, 1)}</b><span>döngü/dk · ${r.n} pencere</span></div>`).join('')}</div>
         <p class="muted small">${used.length}/${A.win.length} pencere kullanıldı. Elenenler: zayıf sinyal, sinyal yok veya komşularından %15'ten fazla sapan (yarım/çift periyot hatası). Bölümler <kbd>8</kbd> (bölüm başı) işaretlerinden; dönüşün ±4,5 s çevresi hariç.</p>
         <p class="muted small">Bu değerler Yüzme karşılaştırmasında, bir bölümde 3'ten az döngü el ile işaretlendiğinde otomatik kullanılır.</p>
-        <div class="kin-btns"><button class="btn" data-k="rescan">Yeniden tara</button><button class="btn" data-k="xlsx">Excel'e aktar</button></div></div>
+        <div class="kin-btns">${A.samples ? '<button class="btn" data-k="recalc" title="Kayıtlı tarama örneklerinden güncel algoritma ve stille yeniden hesapla">Yeniden hesapla (taramasız)</button>' : ''}<button class="btn" data-k="rescan">Yeniden tara</button><button class="btn" data-k="xlsx">Excel'e aktar</button></div></div>
       <div class="kin-main"><canvas class="kin-chart"></canvas><div class="kin-table"></div></div>`;
     app.modal('Otomatik kulaç frekansı', body, [{ label: 'Kapat', value: null }], { wide: true });
     const cv = $('.kin-chart', body);
@@ -918,6 +945,12 @@ function openAutoStroke(app, pl) {
       if (f) { pl.pause(); pl.seek(+f.dataset.f); return; }
       const k = e.target.closest('[data-k]')?.dataset.k;
       if (k === 'rescan') { ro.disconnect(); $('#modal-root [data-close]')?.click(); run(); }
+      if (k === 'recalc') {
+        ro.disconnect(); $('#modal-root [data-close]')?.click();
+        pl.pushUndo();
+        d.auto = { ...autoStrokeWindows(A.samples, A.t0 ?? 0, A.t1 ?? pl.frameCount / pl.fps, 6, 3, d.style), samples: A.samples, t0: A.t0, t1: A.t1 };
+        pl.changed(); show();
+      }
       if (k === 'xlsx') download(xlsxBlob([
         { name: 'Bölümler', rows: [['Bölüm', 'Başlangıç (s)', 'Bitiş (s)', 'Frekans (döngü/dk)', 'Pencere'], ...rows.map(r => [r.label, +r.b0.toFixed(2), +r.b1.toFixed(2), isFinite(r.rate) ? +r.rate.toFixed(2) : null, r.n])] },
         { name: 'Pencereler', rows: [['Pencere ortası (s)', 'Döngü süresi (s)', 'Frekans (döngü/dk)', 'Otokorelasyon r', 'Kullanıldı', 'Neden'], ...A.win.map(w => [w[0], w[1], w[1] ? +(60 / w[1]).toFixed(2) : null, w[2], w[3] ? 'evet' : 'hayır', w[4]])] },
