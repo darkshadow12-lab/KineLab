@@ -54,7 +54,10 @@ En iyi sonuç için **Chrome** önerilir (video dışa aktarma ve kısayollar en
 5. **Teknik:** Yüzücü modeli (`I`) ile eklemleri oturt, gerekiyorsa *Noktaları takip et* ile açıların zaman grafiğini al.
 6. **Bölüm karşılaştırma (ör. 1. 50 m – 2. 50 m):** Her bölümün başladığı karede `8` (bölüm başı) tuşuna bas; o kareye başlıklı bir anahtar kare (`K`, ör. “2. 50 m”) eklersen bölüm adı olarak kullanılır. **Analiz ▸ Yüzme karşılaştırma** bölümleri (veya çift ekranda iki videoyu) yan yana tablolar: hız, frekans, kulaç uzunluğu, kulaç indeksi, IVV, faz yüzdeleri, vuruş/nefes ve (yüzücü modeli takip edildiyse) eklem açıları; değişimleri yüzde olarak verir ve “hız neden düştü?” sorusuna yönelik otomatik bir yorum yazar. Yorum ve tablo Excel'e aktarılabilir.
 
-İpuçları: Bir döngü = aynı kolun bir girişinden sonrakine. Frekans için aynı kolda en az iki giriş gerekir. IVV kare hızına çok duyarlıdır; mümkünse 60 fps veya üzeri çek.
+7. **Hareketli kamera (dron, yüzücüyle birlikte yüzen kamera):** Görüntüdeki konum hız vermez. Baş bilinen bir işareti (duvar, 5 m bayrağı / halat renk değişimi, 15 m ipi, 25 m) geçtiğinde `9` tuşuna basıp yüzülen mesafeyi gir (dönüşten sonra mesafe artmaya devam eder: 55, 65… m). Yüzme analizi bu işaretlerden **ara zaman tablosu** (bölüm süresi, hız, döngü sayısı, frekans, kulaç uzunluğu) ve döngü başına hız/kulaç uzunluğu hesaplar. Su altında görünen uzak kulvar halatı paralaks yüzünden yanıltıcı olabilir; mümkünse su üstünden görünen işaretleri kullan.
+8. **Kurbağalama:** Stil “Kurbağalama” seçilince tuşların anlamı değişir: `1` süzülme başı (kollar ve bacaklar tam uzanmış), `2` kol çekişi başı, `3` en geniş nokta (isteğe bağlı), `4` kol toparlanma başı (eller göğüste), `5` bacak toparlanma başı, `6` bacak itişi (dizler en bükük). Analiz süzülme, kol çekişi, kol toparlanma, bacak toparlanma ve bacak itişi sürelerini ve yüzdelerini verir.
+
+İpuçları: Bir döngü = aynı kolun bir girişinden sonrakine (kurbağalama/kelebek: bir süzülme başından sonrakine). Dönüş veya start içeren uzun döngüler ortalamalara otomatik olarak katılmaz. Frekans için aynı kolda en az iki giriş gerekir. IVV kare hızına çok duyarlıdır; mümkünse 60 fps veya üzeri çek.
 
 ## Desteklenen videolar
 MP4, MOV, M4V (H.264 / HEVC) ve WEBM. iPhone, GoPro ve çoğu kamera videosu doğrudan açılır.

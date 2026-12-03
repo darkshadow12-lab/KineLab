@@ -397,12 +397,12 @@ class App {
       const both = d.style === 'fly' || d.style === 'breast';
       s += row('Yüzme stili', opt('style', d.style || 'free', [['free', 'Serbest'], ['back', 'Sırtüstü'], ['fly', 'Kelebek'], ['breast', 'Kurbağalama']]))
         + (both ? '<div class="note">Kelebek/kurbağalamada iki kol birlikte işaretlenir.</div>' : `<div class="prow"><span>İşaretlenen kol</span><div class="btnrow" style="margin:0"><button class="btn sm ${d.side !== 'L' ? 'on' : ''}" data-x="sideR">Sağ</button><button class="btn sm ${d.side === 'L' ? 'on' : ''}" data-x="sideL">Sol</button><span class="muted small">(0 tuşu)</span></div></div>`)
-        + `<div class="phase-grid">${SWIM_PHASES.map(ph => `<button class="btn phase" data-ph="${ph.k}" title="${escapeHtml(ph.d)}"><span class="swatch" style="background:${ph.c}"></span>${ph.n}<kbd>${ph.key}</kbd></button>`).join('')}</div>`
+        + `<div class="phase-grid">${SWIM_PHASES.map(ph => `<button class="btn phase" data-ph="${ph.k}" title="${escapeHtml(phDesc(d, ph.k))}"><span class="swatch" style="background:${ph.c}"></span>${phName(d, ph.k)}<kbd>${ph.key}</kbd></button>`).join('')}</div>`
         + `<div class="note">Kare #${p.frame} · kulaç ${S.strokes} · ${isFinite(S.rate) ? fmtNum(S.rate, 1) + ' döngü/dk' : 'frekans için aynı kolda 2 giriş gerekli'}${S.phase ? ' · faz: ' + S.phase : ''}</div>`
-        + `<div class="ev-list">${[...(d.events || [])].sort((a, b) => b.f - a.f).slice(0, 40).map(e => `<div class="ev-row" data-ef="${e.f}" data-ek="${e.k}" data-es="${e.s}"><span class="swatch" style="background:${SWIM_PHASE[e.k].c}"></span><span>#${e.f}</span><span>${SWIM_PHASE[e.k].n}</span><span class="muted small">${SWIM_SINGLE.has(e.k) || both ? '' : e.s === 'L' ? 'sol' : 'sağ'}</span><span class="sp"></span><button class="ib sm" data-evdel title="Sil">${ICONS.close}</button></div>`).join('')}</div>`
+        + `<div class="ev-list">${[...(d.events || [])].sort((a, b) => b.f - a.f).slice(0, 40).map(e => `<div class="ev-row" data-ef="${e.f}" data-ek="${e.k}" data-es="${e.s}"><span class="swatch" style="background:${SWIM_PHASE[e.k].c}"></span><span>#${e.f}</span><span>${phName(d, e.k)}${e.k === 'dist' ? ' ' + fmtNum(e.m, 1) + ' m' : ''}</span><span class="muted small">${SWIM_SINGLE.has(e.k) || both ? '' : e.s === 'L' ? 'sol' : 'sağ'}</span><span class="sp"></span><button class="ib sm" data-evdel title="Sil">${ICONS.close}</button></div>`).join('')}</div>`
         + `<button class="btn wide primary" data-x="swim">🏊 Yüzme analizi…</button>`
         + `<button class="btn wide" data-x="swimcmp">⚖️ Bölümleri / videoları karşılaştır…</button>`
-        + `<div class="note">Videoyu kare kare ilerlet (← →). Olayın olduğu karede ilgili tuşa bas: 1 giriş, 2 kavrama, 3 çekiş, 4 itiş, 5 çıkış, 6 bacak vuruşu, 7 nefes, 8 bölüm başı (ör. 2. 50 m). Aynı tuşa aynı karede tekrar basmak işareti kaldırır.</div>`;
+        + `<div class="note">Videoyu kare kare ilerlet (← →). Olayın olduğu karede ilgili tuşa bas: 1 giriş, 2 kavrama, 3 çekiş, 4 itiş, 5 çıkış, 6 bacak vuruşu, 7 nefes, 8 bölüm başı (ör. 2. 50 m), 9 mesafe işareti (baş bilinen bir havuz işaretini geçerken — kamera hareketliyse hız buradan hesaplanır). Aynı tuşa aynı karede tekrar basmak işareti kaldırır.</div>`;
     }
     if (T === 'grid') {
       s += row('Sütun', `<input type="number" min="1" max="50" data-p="cols" value="${d.cols || 8}" style="width:60px">`) + row('Satır', `<input type="number" min="1" max="50" data-p="rows" value="${d.rows || 8}" style="width:60px">`)
@@ -681,6 +681,30 @@ class App {
     p.changed();
     this.refreshAll();
     this.toast('Düzlem kalibrasyonu yapıldı');
+  }
+  /* Mesafe işareti: başın geçtiği havuz işaretinin mesafesi */
+  async askDistance(p, d) {
+    const marks = (d.events || []).filter(e => e.k === 'dist').sort((a, b) => a.f - b.f);
+    const last = marks.filter(e => e.f < p.frame).pop();
+    const L = this.settings.poolLen || 50;
+    const seq = L === 25 ? [0, 5, 10, 15, 20, 25] : [0, 5, 15, 25, 35, 45, 50];
+    const all = [];
+    for (let lap = 0; lap < 4; lap++) for (const v of seq) { const m = lap * L + v; if (!all.includes(m)) all.push(m); }
+    const next = last ? all.find(m => m > last.m) ?? last.m + 5 : 0;
+    const body = el('div', '', `<p>Başın geçtiği işaretin, startten itibaren yüzülen mesafesi (m):</p>
+      <div class="row"><input type="number" step="any" class="dm" value="${next}" style="width:100px"> m
+      <label class="row" style="margin-left:auto">Havuz <select class="dl"><option value="50" ${L === 50 ? 'selected' : ''}>50 m</option><option value="25" ${L === 25 ? 'selected' : ''}>25 m</option></select></label></div>
+      <div class="btnrow">${all.filter(m => m <= 4 * L).slice(0, 28).map(m => `<button class="btn sm" data-m="${m}">${m}</button>`).join('')}</div>
+      <p class="muted small">Dönüşten sonra mesafe artmaya devam eder (ör. 50 m havuzda dönüşten 5 m sonra = 55 m). Duvara dokunuş/dönüş = 50, 100… Tipik işaretler: 5 m sırtüstü bayrakları, 15 m ipi/şamandıra rengi, 25 m.</p>`);
+    $$('[data-m]', body).forEach(b => b.onclick = () => { $('.dm', body).value = b.dataset.m; });
+    setTimeout(() => $('.dm', body).select(), 30);
+    const ok = await this.modal('Mesafe işareti', body, [{ label: 'İptal', value: false }, { label: 'Ekle', value: true, primary: true }]);
+    if (!ok) return;
+    this.settings.poolLen = +$('.dl', body).value; this.saveSettings();
+    const m = parseFloat(String($('.dm', body).value).replace(',', '.'));
+    if (!isFinite(m)) return;
+    p.addStrokeEvent('dist', m);
+    if (this.tab === 'props') this.refreshProps();
   }
   runTrackSelected() {
     const p = this.active, d = p.selected;
@@ -1114,7 +1138,7 @@ class App {
         ${k('↑ ↓', 'Hızı artır / azalt')}${k('Home End', 'Çalışma alanı başı / sonu')}${k('[ ]', 'Çalışma alanı başlangıç / bitiş')}
         ${k('K', 'Anahtar kare ekle')}${k('⌘ Z / ⇧⌘Z', 'Geri al / yinele')}${k('⌫', 'Seçili çizimi sil')}${k('⌘ D', 'Çoğalt')}
         ${k('⌘ kaydır / kıstır', 'Yakınlaştır')}${k('F', 'Sığdır')}${k('⌥ + sürükle', 'Kaydır')}${k('⇧ + sürükle', 'Açıyı 45°\'ye kilitle')}
-        ${k('B', 'Kinematik grafikler')}${k('1 … 7', 'Yüzme: giriş, kavrama, çekiş, itiş, çıkış, vuruş, nefes')}${k('8', 'Yüzme: bölüm başı (karşılaştırma için)')}${k('0', 'Yüzme: sağ/sol kol')}${k('Tab', 'Etkin ekranı değiştir')}${k('⌘ S', 'Projeyi kaydet')}${k('⇧⌘E', 'Kareyi PNG kaydet')}
+        ${k('B', 'Kinematik grafikler')}${k('1 … 7', 'Yüzme: giriş, kavrama, çekiş, itiş, çıkış, vuruş, nefes')}${k('8', 'Yüzme: bölüm başı (karşılaştırma için)')}${k('9', 'Yüzme: mesafe işareti (hareketli kamera)')}${k('0', 'Yüzme: sağ/sol kol')}${k('Tab', 'Etkin ekranı değiştir')}${k('⌘ S', 'Projeyi kaydet')}${k('⇧⌘E', 'Kareyi PNG kaydet')}
         ${TOOLS.filter(t => t !== '|').map(t => k(t.key, t.name)).join('')}
       </table></div></div>`, [{ label: 'Kapat', value: true, primary: true }], { wide: true });
   }

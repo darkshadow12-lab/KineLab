@@ -54,9 +54,26 @@ const SWIM_PHASES = [
   { k: 'kick', n: 'Bacak vuruşu', key: '6', c: '#bf5af2', d: 'Bacak vuruşu (aşağı vuruşun sonu)' },
   { k: 'breath', n: 'Nefes', key: '7', c: '#ffffff', d: 'Nefes alma' },
   { k: 'lap', n: 'Bölüm başı', key: '8', c: '#ffd60a', d: 'Karşılaştırılacak bölümün başlangıcı (ör. 1. 50 m, 2. 50 m)' },
+  { k: 'dist', n: 'Mesafe işareti', key: '9', c: '#ff6482', d: 'Başın bilinen bir havuz işaretini (duvar, 5 m bayrağı, 15 m ipi, 25 m…) geçtiği an — hareketli kamerada hız için' },
 ];
-const SWIM_SINGLE = new Set(['kick', 'breath', 'lap']);
+const SWIM_SINGLE = new Set(['kick', 'breath', 'lap', 'dist']);
 const SWIM_PHASE = Object.fromEntries(SWIM_PHASES.map(p => [p.k, p]));
+/* Kurbağalamada aynı tuşlar farklı anları işaretler */
+const SWIM_BREAST = {
+  entry: ['Süzülme başı', 'Kollar tam öne uzandı, vücut düz (döngü başlangıcı)'],
+  catch: ['Kol çekişi başı', 'Eller öndeki uzanmış konumdan ayrılıp dışa/geriye hareket etmeye başlıyor'],
+  pull: ['En geniş nokta', 'İsteğe bağlı: kollar en geniş noktada, eller içe dönüyor (yandan çekimde görülemeyebilir)'],
+  push: ['Kol toparlanma', 'Eller göğüs önünde birleşti, öne uzanıyor'],
+  exit: ['Bacak toparlanma', 'Dizler bükülmeye başlıyor, topuklar kalçaya geliyor'],
+  kick: ['Bacak itişi', 'Topuklar kalçada; ayaklar dışa dönüp geriye itiyor'],
+};
+const phName = (d, k) => (d && d.style === 'breast' && SWIM_BREAST[k] ? SWIM_BREAST[k][0] : SWIM_PHASE[k].n);
+const phDesc = (d, k) => (d && d.style === 'breast' && SWIM_BREAST[k] ? SWIM_BREAST[k][1] : SWIM_PHASE[k].d);
+const SWIM_SEGMENTS_BREAST = [
+  ['Süzülme', 'entry', 'catch'], ['Kol çekişi', 'catch', 'push'], ['Kol toparlanma', 'push', 'entry'],
+  ['Bacak toparlanma', 'exit', 'kick'], ['Bacak itişi', 'kick', 'entry'],
+];
+const swimSegs = d => (d && d.style === 'breast' ? SWIM_SEGMENTS_BREAST : SWIM_SEGMENTS);
 /* döngü içi faz aralıkları: [isim, başlangıç olayı, bitiş olayı] */
 const SWIM_SEGMENTS = [
   ['Giriş–uzanma', 'entry', 'catch'], ['Kavrama', 'catch', 'pull'], ['Çekiş', 'pull', 'push'],
@@ -121,14 +138,15 @@ function strokeSummary(d, f, fps) {
   const done = cycles.filter(c => c.f1 <= f);
   const last = done[done.length - 1];
   const curSide = d.side || 'R';
-  const lastEv = [...upto].reverse().find(e => e.s === curSide && SWIM_SEGMENTS.some(s => s[1] === e.k));
+  const SG = swimSegs(d);
+  const lastEv = [...upto].reverse().find(e => (e.s === curSide || d.style === 'breast' || d.style === 'fly') && SG.some(s => s[1] === e.k));
   return {
     strokes: upto.filter(e => e.k === 'entry').length,
     strokesR: upto.filter(e => e.k === 'entry' && e.s === 'R').length,
     strokesL: upto.filter(e => e.k === 'entry' && e.s === 'L').length,
     kicks: upto.filter(e => e.k === 'kick').length,
     breaths: upto.filter(e => e.k === 'breath').length,
-    rate: 60 / avg, cycles, last, phase: lastEv ? SWIM_SEGMENTS.find(s => s[1] === lastEv.k)[0] : null,
+    rate: 60 / avg, cycles, last, phase: lastEv ? SG.find(s => s[1] === lastEv.k)[0] : null,
   };
 }
 
@@ -484,14 +502,14 @@ DT.stroke = {
   render(ctx, d, P, E) {
     const S = strokeSummary(d, E.f, E.pl.captureFps);
     const lines = [d.name || 'Kulaç analizi'];
-    lines.push(`Kulaç: ${S.strokes}${S.strokesL ? `  (sağ ${S.strokesR} · sol ${S.strokesL})` : ''}`);
+    lines.push(`${d.style === 'breast' || d.style === 'fly' ? 'Döngü' : 'Kulaç'}: ${S.strokes}${S.strokesL ? `  (sağ ${S.strokesR} · sol ${S.strokesL})` : ''}`);
     lines.push(`Frekans: ${isFinite(S.rate) ? fmtNum(S.rate, 1) + ' döngü/dk' : '–'}`);
     if (S.last) lines.push(`Son döngü: ${fmtNum(S.last.dur, 2)} s`);
     if (S.kicks || S.breaths) lines.push(`Vuruş: ${S.kicks} · Nefes: ${S.breaths}`);
-    if (S.phase) lines.push(`Faz (${d.side === 'L' ? 'sol' : 'sağ'}): ${S.phase}`);
+    if (S.phase) lines.push(d.style === 'breast' || d.style === 'fly' ? `Faz: ${S.phase}` : `Faz (${d.side === 'L' ? 'sol' : 'sağ'}): ${S.phase}`);
     // bu karede olay varsa vurgula
     const now = (d.events || []).filter(e => e.f === E.f);
-    if (now.length) lines.push('● ' + now.map(e => SWIM_PHASE[e.k].n + (e.k === 'kick' || e.k === 'breath' ? '' : e.s === 'L' ? ' (sol)' : ' (sağ)')).join(', '));
+    if (now.length) lines.push('● ' + now.map(e => phName(d, e.k) + (e.k === 'dist' ? ` ${fmtNum(e.m, 0)} m` : '') + (SWIM_SINGLE.has(e.k) || d.style === 'breast' || d.style === 'fly' ? '' : e.s === 'L' ? ' (sol)' : ' (sağ)')).join(', '));
     d._box = drawLabel(ctx, lines.join('\n'), P[0][0], P[0][1], E, { size: d.font || 14, color: '#fff', border: now.length ? SWIM_PHASE[now[0].k].c : d.color, weight: 600 });
   },
   hit(d, P, m) { return inBox(m, d._box); },

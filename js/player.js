@@ -826,19 +826,25 @@ class Player {
     }
     return d;
   }
-  addStrokeEvent(k) {
+  addStrokeEvent(k, extra) {
     if (!this.loaded) return;
     this.pushUndo();
     const d = this.strokeDrawing(true);
     d.events = d.events || [];
     const s = (SWIM_SINGLE.has(k) || d.style === 'fly' || d.style === 'breast') ? 'R' : (d.side || 'R');
     const i = d.events.findIndex(e => e.f === this.frame && e.k === k && e.s === s);
-    if (i >= 0) { d.events.splice(i, 1); this.app.toast(`${SWIM_PHASE[k].n} işareti kaldırıldı`); }
+    if (i >= 0) { d.events.splice(i, 1); this.app.toast(`${phName(d, k)} işareti kaldırıldı`); }
     else {
-      d.events.push({ f: this.frame, k, s });
+      const ev = { f: this.frame, k, s };
+      if (k === 'dist') {
+        const m = typeof extra === 'number' ? extra : null;
+        if (m == null) { this.undoStack.pop(); this.app.askDistance(this, d); return; }
+        ev.m = m;
+      }
+      d.events.push(ev);
       d.events.sort((a, b) => a.f - b.f);
       const sideTxt = (SWIM_SINGLE.has(k) || d.style === 'fly' || d.style === 'breast') ? '' : (s === 'L' ? ' · sol kol' : ' · sağ kol');
-      this.app.toast(`${SWIM_PHASE[k].n}${sideTxt} — kare #${this.frame}`, 1400);
+      this.app.toast(`${phName(d, k)}${k === 'dist' ? ' ' + fmtNum(extra, 1) + ' m' : ''}${sideTxt} — kare #${this.frame}`, 1400);
     }
     this.changed();
   }

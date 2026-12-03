@@ -369,7 +369,17 @@ function swimAnalysis(pl, d, src, filt) {
   const S = strokeSummary(d, Infinity, fps);
   const ser = src ? kinSeries(pl, src, filt) : null;
   const sk = pl.drawings.find(x => x.type === 'skeleton' && x.model === 'side' && pl.hasTrack(x));
+  const SG = swimSegs(d);
   const at = (key, f) => { if (!ser) return NaN; const i = ser.frames.indexOf(f); return i >= 0 ? ser.data[key][i] : NaN; };
+  // Mesafe işaretleri (hareketli kamera): işaretler arasında doğrusal konum
+  const marks = ev.filter(e => e.k === 'dist' && isFinite(e.m)).sort((a, b) => a.f - b.f);
+  const useMarks = !ser && marks.length >= 2;
+  const posAt = f => {
+    if (f < marks[0].f || f > marks[marks.length - 1].f) return NaN;
+    let i = 1; while (i < marks.length - 1 && marks[i].f < f) i++;
+    const a = marks[i - 1], b = marks[i];
+    return b.f === a.f ? a.m : a.m + ((b.m - a.m) * (f - a.f)) / (b.f - a.f);
+  };
   const cyc = S.cycles.map((c, n) => {
     const o = { n: n + 1, s: c.s, f0: c.f0, f1: c.f1, dur: c.dur, rate: 60 / c.dur };
     if (ser) {
@@ -383,11 +393,14 @@ function swimAnalysis(pl, d, src, filt) {
         o.ivv = (sdOf(vs) / meanOf(vs)) * 100;
         o.dy = isFinite(y0) && isFinite(y1) ? y1 - y0 : NaN;
       }
+    } else if (useMarks) {
+      const a = posAt(c.f0), b = posAt(c.f1);
+      if (isFinite(a) && isFinite(b)) { o.sl = Math.abs(b - a); o.v = o.sl / c.dur; o.si = o.v * o.sl; }
     }
-    o.phases = SWIM_SEGMENTS.map(([nm, a, b]) => {
-      const st = ev.find(e => e.k === a && e.s === c.s && e.f >= c.f0 && e.f < c.f1);
+    o.phases = SG.map(([nm, a, b]) => {
+      const st = ev.find(e => e.k === a && (e.s === c.s || SWIM_SINGLE.has(e.k)) && e.f >= c.f0 && e.f < c.f1);
       if (!st) return NaN;
-      const en = b === 'entry' ? { f: c.f1 } : ev.find(e => e.k === b && e.s === c.s && e.f >= st.f && e.f <= c.f1);
+      const en = b === 'entry' ? { f: c.f1 } : ev.find(e => e.k === b && (e.s === c.s || SWIM_SINGLE.has(e.k)) && e.f >= st.f && e.f <= c.f1);
       return en ? (en.f - st.f) / fps : NaN;
     });
     if (sk) {
@@ -405,6 +418,21 @@ function swimAnalysis(pl, d, src, filt) {
     o.breaths = ev.filter(e => e.k === 'breath' && e.f >= c.f0 && e.f < c.f1).length;
     return o;
   });
+  // Dönüş/start gibi kulaçsız uzun aralıkları içeren döngüler ortalamalara katılmaz
+  const durs = cyc.map(c => c.dur).sort((a, b) => a - b);
+  const med = durs.length ? durs[Math.floor(durs.length / 2)] : NaN;
+  cyc.forEach(c => { c.skip = isFinite(med) && c.dur > med * 1.7; });
+  const use = cyc.filter(c => !c.skip);
+  // Ara zamanlar (mesafe işaretleri arasında)
+  const alt = !(d.style === 'fly' || d.style === 'breast');
+  const splits = [];
+  for (let i = 1; i < marks.length; i++) {
+    const a = marks[i - 1], b = marks[i];
+    const t = (b.f - a.f) / fps, dm = b.m - a.m;
+    const en = ev.filter(e => e.k === 'entry' && e.f >= a.f && e.f < b.f).length;
+    const cycles = alt ? en / 2 : en;
+    splits.push({ m0: a.m, m1: b.m, f0: a.f, f1: b.f, t, v: dm / t, strokes: en, cycles, rate: cycles ? (cycles / t) * 60 : NaN, sl: cycles ? dm / cycles : NaN, cum: (b.f - marks[0].f) / fps });
+  }
   const kicks = ev.filter(e => e.k === 'kick');
   const kickRate = kicks.length > 1 ? ((kicks.length - 1) / ((kicks[kicks.length - 1].f - kicks[0].f) / fps)) * 60 : NaN;
   const entries = ev.filter(e => e.k === 'entry');
@@ -413,17 +441,17 @@ function swimAnalysis(pl, d, src, filt) {
     const a = entries[0].f, b = entries[entries.length - 1].f;
     const xa = at('x', a), xb = at('x', b);
     if (isFinite(xa) && isFinite(xb)) vAvg = Math.abs(xb - xa) / ((b - a) / fps);
-  }
+  } else if (useMarks) vAvg = (marks[marks.length - 1].m - marks[0].m) / ((marks[marks.length - 1].f - marks[0].f) / fps);
   const sum = {
-    strokes: entries.length, cycles: cyc.length,
-    rate: meanOf(cyc.map(c => c.rate)), rateSd: sdOf(cyc.map(c => c.rate)),
-    dur: meanOf(cyc.map(c => c.dur)),
-    v: isFinite(vAvg) ? vAvg : meanOf(cyc.map(c => c.v)), sl: meanOf(cyc.map(c => c.sl)), si: meanOf(cyc.map(c => c.si)), ivv: meanOf(cyc.map(c => c.ivv)),
-    phasePct: SWIM_SEGMENTS.map((_, i) => meanOf(cyc.map(c => (c.phases[i] / c.dur) * 100))),
-    phaseDur: SWIM_SEGMENTS.map((_, i) => meanOf(cyc.map(c => c.phases[i]))),
-    kicks: kicks.length, kickRate, kicksPerCycle: meanOf(cyc.map(c => c.kicks)), breaths: ev.filter(e => e.k === 'breath').length,
+    strokes: entries.length, cycles: use.length,
+    rate: meanOf(use.map(c => c.rate)), rateSd: sdOf(use.map(c => c.rate)),
+    dur: meanOf(use.map(c => c.dur)),
+    v: isFinite(vAvg) ? vAvg : meanOf(use.map(c => c.v)), sl: meanOf(use.map(c => c.sl)), si: meanOf(use.map(c => c.si)), ivv: meanOf(use.map(c => c.ivv)),
+    phasePct: SG.map((_, i) => meanOf(use.map(c => (c.phases[i] / c.dur) * 100))),
+    phaseDur: SG.map((_, i) => meanOf(use.map(c => c.phases[i]))),
+    kicks: kicks.length, kickRate, kicksPerCycle: meanOf(use.map(c => c.kicks)), breaths: ev.filter(e => e.k === 'breath').length,
   };
-  return { ev, cyc, sum, ser, unit: pl.unit() };
+  return { ev, cyc, sum, ser, splits, useMarks, segs: SG, unit: useMarks ? 'm' : pl.unit() };
 }
 
 function swimSheets(pl, d, src, filt) {
@@ -441,16 +469,17 @@ function swimSheets(pl, d, src, filt) {
       ['Ortalama hız', r(s.v), `${u}/s`], ['Kulaç uzunluğu (döngü başına mesafe)', r(s.sl), u], ['Kulaç indeksi (hız × kulaç uzunluğu)', r(s.si), `${u}²/s`],
       ['Döngü içi hız değişimi (IVV, CV)', r(s.ivv), '%'],
       ['Bacak vuruşu sayısı', s.kicks, ''], ['Vuruş frekansı', r(s.kickRate), 'vuruş/dk'], ['Döngü başına vuruş', r(s.kicksPerCycle), ''], ['Nefes sayısı', s.breaths, ''], [],
-      ['Faz', 'Ort. süre (s)', 'Döngünün %'], ...SWIM_SEGMENTS.map(([nm], i) => [nm, r(s.phaseDur[i]), r(s.phasePct[i])]),
+      ['Faz', 'Ort. süre (s)', 'Döngünün %'], ...A.segs.map(([nm], i) => [nm, r(s.phaseDur[i]), r(s.phasePct[i])]),
     ],
   });
   sheets.push({
     name: 'Kulaç döngüleri', rows: [
-      ['Döngü', 'Kol', 'Başlangıç karesi', 'Bitiş karesi', 'Süre (s)', 'Frekans (döngü/dk)', `Kulaç uzunluğu (${u})`, `Ort. hız (${u}/s)`, `Min hız (${u}/s)`, `Maks hız (${u}/s)`, 'IVV (%)', 'Kulaç indeksi', 'Vuruş', 'Nefes', ...SWIM_SEGMENTS.map(([nm]) => `${nm} (s)`)],
-      ...A.cyc.map(c => [c.n, c.s === 'L' ? 'Sol' : 'Sağ', c.f0, c.f1, r(c.dur), r(c.rate), r(c.sl), r(c.v), r(c.vmin), r(c.vmax), r(c.ivv), r(c.si), c.kicks, c.breaths, ...c.phases.map(r)]),
+      ['Döngü', 'Kol', 'Başlangıç karesi', 'Bitiş karesi', 'Süre (s)', 'Frekans (döngü/dk)', `Kulaç uzunluğu (${u})`, `Ort. hız (${u}/s)`, `Min hız (${u}/s)`, `Maks hız (${u}/s)`, 'IVV (%)', 'Kulaç indeksi', 'Vuruş', 'Nefes', ...A.segs.map(([nm]) => `${nm} (s)`)],
+      ...A.cyc.map(c => [c.n + (c.skip ? ' (hariç)' : ''), c.s === 'L' ? 'Sol' : 'Sağ', c.f0, c.f1, r(c.dur), r(c.rate), r(c.sl), r(c.v), r(c.vmin), r(c.vmax), r(c.ivv), r(c.si), c.kicks, c.breaths, ...c.phases.map(r)]),
     ],
   });
-  sheets.push({ name: 'Kulaç olayları', rows: [['Kare', 'Zaman (s)', 'Olay', 'Kol'], ...A.ev.map(e => [e.f, r(pl.realTime(e.f)), SWIM_PHASE[e.k].n, e.k === 'kick' || e.k === 'breath' ? '' : e.s === 'L' ? 'Sol' : 'Sağ'])] });
+  if (A.splits.length) sheets.push({ name: 'Ara zamanlar', rows: [['Başlangıç (m)', 'Bitiş (m)', 'Süre (s)', 'Toplam süre (s)', 'Hız (m/s)', 'El girişi', 'Döngü', 'Frekans (döngü/dk)', 'Kulaç uzunluğu (m)'], ...A.splits.map(x => [x.m0, x.m1, r(x.t), r(x.cum), r(x.v), x.strokes, r(x.cycles), r(x.rate), r(x.sl)])] });
+  sheets.push({ name: 'Kulaç olayları', rows: [['Kare', 'Zaman (s)', 'Olay', 'Kol', 'Mesafe (m)'], ...A.ev.map(e => [e.f, r(pl.realTime(e.f)), phName(d, e.k), SWIM_SINGLE.has(e.k) ? '' : e.s === 'L' ? 'Sol' : 'Sağ', e.k === 'dist' ? e.m : null])] });
   return sheets;
 }
 
@@ -469,7 +498,7 @@ function openSwim(app, pl) {
   body.innerHTML = `
     <div class="kin-side">
       <label>Kulaç analizi<select class="s-d">${sds.map(d => `<option value="${d.id}">${escapeHtml(d.name || 'Kulaç analizi')}</option>`).join('')}</select></label>
-      <label>Hız kaynağı (kalça takibi önerilir)<select class="s-src"><option value="">— yok —</option>${pts.map(s => `<option value="${s.id}">${escapeHtml(s.label)}</option>`).join('')}</select></label>
+      <label>Hız kaynağı<select class="s-src"><option value="">Mesafe işaretleri (9) / yok</option>${pts.map(s => `<option value="${s.id}">Takip: ${escapeHtml(s.label)}</option>`).join('')}</select></label>
       <label class="chk"><input type="checkbox" class="s-filt" checked> Butterworth filtresi</label>
       <label class="row">Kesim frekansı <input type="number" class="s-fc" min="0.5" step="0.5" value="${app.settings.filterFc || 6}" style="width:70px"> Hz</label>
       <div class="kin-stats s-stats"></div>
@@ -483,7 +512,8 @@ function openSwim(app, pl) {
     </div>`;
   app.modal('Yüzme analizi', body, [{ label: 'Kapat', value: null }], { wide: true });
   const $s = c => $(c, body);
-  if (pts.length) { const hip = pts.find(s => /kalça|hip/i.test(s.label)) || pts.find(s => s.d.type === 'track') || pts[0]; $s('.s-src').value = hip.id; }
+  const hasMarks = sds.some(d => (d.events || []).filter(e => e.k === 'dist').length >= 2);
+  if (pts.length && !hasMarks) { const hip = pts.find(s => /kalça|hip/i.test(s.label)) || pts.find(s => s.d.type === 'track') || pts[0]; $s('.s-src').value = hip.id; }
   let A = null, geo = null;
   const run = () => {
     const d = sds.find(x => x.id === $s('.s-d').value);
@@ -496,23 +526,26 @@ function openSwim(app, pl) {
       + st('Ortalama hız', s.v, `${u}/s`) + st('Kulaç uzunluğu', s.sl, u)
       + st('Kulaç indeksi', s.si, `${u}²/s`) + st('IVV', s.ivv, '%', 1)
       + st('Kulaç / döngü', s.strokes, `${s.cycles} döngü`, 0) + st('Vuruş frekansı', s.kickRate, `${s.kicks} vuruş · ${s.breaths} nefes`, 1)
-      + SWIM_SEGMENTS.map(([nm], i) => st(nm, s.phasePct[i], `% · ${fmtNum(s.phaseDur[i], 2)} s`, 0)).join('');
+      + A.segs.map(([nm], i) => st(nm, s.phasePct[i], `% · ${fmtNum(s.phaseDur[i], 2)} s`, 0)).join('');
     // grafik
     const cv = $s('.kin-chart');
     const vl = A.ev.map(e => ({ x: pl.realTime(e.f), color: SWIM_PHASE[e.k].c, w: e.k === 'entry' ? 2 : 1, alpha: e.k === 'entry' ? 0.9 : 0.5 }));
     if (A.ser) {
       const mi = A.ser.frames.indexOf(pl.frame);
       geo = drawChart(cv, { x: A.ser.t, series: [{ y: A.ser.data.vx.map(Math.abs), color: SWIM_PHASE.entry.c }], xLabel: 'Zaman (s)', yLabel: `Yatay hız (${u}/s)`, markIndex: mi, vlines: vl });
+    } else if (A.cyc.some(c => isFinite(c.v))) {
+      const cc = A.cyc.filter(c => !c.skip && isFinite(c.v));
+      geo = drawChart(cv, { x: cc.map(c => pl.realTime((c.f0 + c.f1) / 2)), series: [{ y: cc.map(c => c.v), color: SWIM_PHASE.entry.c }], xLabel: 'Zaman (s)', yLabel: `Döngü ortalama hızı (${u}/s)`, vlines: vl });
     } else {
       const t = A.ev.map(e => pl.realTime(e.f));
-      geo = drawChart(cv, { x: [Math.min(...t), Math.max(...t)], series: [{ y: [0, 0], color: 'rgba(0,0,0,0)' }], xLabel: 'Zaman (s) — hız için bir kalça takibi seç', yLabel: '', vlines: vl });
+      geo = drawChart(cv, { x: [Math.min(...t), Math.max(...t)], series: [{ y: [0, 0], color: 'rgba(0,0,0,0)' }], xLabel: 'Zaman (s) — hız için kalça takibi veya mesafe işaretleri (9) gerekli', yLabel: '', vlines: vl });
     }
-    $s('.s-legend').innerHTML = SWIM_PHASES.map(p => `<span style="color:${p.c}">■</span> ${p.n}`).join(' &nbsp; ');
+    $s('.s-legend').innerHTML = SWIM_PHASES.map(p => `<span style="color:${p.c}">■</span> ${phName(d, p.k)}`).join(' &nbsp; ');
     // tablo
     const dc = 2;
-    $s('.kin-table').innerHTML = `<table><thead><tr><th>Döngü</th><th>Kol</th><th>Kare</th><th>Süre<br><span class="muted">s</span></th><th>Frekans<br><span class="muted">döngü/dk</span></th><th>Kulaç uz.<br><span class="muted">${u}</span></th><th>Hız<br><span class="muted">${u}/s</span></th><th>IVV<br><span class="muted">%</span></th><th>Vuruş</th>${SWIM_SEGMENTS.map(([nm]) => `<th>${nm}<br><span class="muted">s</span></th>`).join('')}</tr></thead><tbody>
-      ${A.cyc.map(c => `<tr data-f="${c.f0}"><td>${c.n}</td><td>${c.s === 'L' ? 'Sol' : 'Sağ'}</td><td>${c.f0}–${c.f1}</td><td>${fmtNum(c.dur, dc)}</td><td>${fmtNum(c.rate, 1)}</td><td>${fmtNum(c.sl, dc)}</td><td>${fmtNum(c.v, dc)}</td><td>${fmtNum(c.ivv, 1)}</td><td>${c.kicks}</td>${c.phases.map(v => `<td>${fmtNum(v, dc)}</td>`).join('')}</tr>`).join('')}
-      </tbody></table>${A.cyc.length ? '' : '<div class="empty small">Döngü için aynı kolda en az iki “Giriş” (1) işareti gerekir.</div>'}`;
+    $s('.kin-table').innerHTML = `<table><thead><tr><th>Döngü</th><th>Kol</th><th>Kare</th><th>Süre<br><span class="muted">s</span></th><th>Frekans<br><span class="muted">döngü/dk</span></th><th>Kulaç uz.<br><span class="muted">${u}</span></th><th>Hız<br><span class="muted">${u}/s</span></th><th>IVV<br><span class="muted">%</span></th><th>Vuruş</th>${A.segs.map(([nm]) => `<th>${nm}<br><span class="muted">s</span></th>`).join('')}</tr></thead><tbody>
+      ${A.cyc.map(c => `<tr data-f="${c.f0}"${c.skip ? ' class="muted" title="Dönüş/start içerdiği için ortalamaya katılmadı"' : ''}><td>${c.n}${c.skip ? '*' : ''}</td><td>${c.s === 'L' ? 'Sol' : 'Sağ'}</td><td>${c.f0}–${c.f1}</td><td>${fmtNum(c.dur, dc)}</td><td>${fmtNum(c.rate, 1)}</td><td>${fmtNum(c.sl, dc)}</td><td>${fmtNum(c.v, dc)}</td><td>${fmtNum(c.ivv, 1)}</td><td>${c.kicks}</td>${c.phases.map(v => `<td>${fmtNum(v, dc)}</td>`).join('')}</tr>`).join('')}
+      </tbody></table>${A.splits.length ? `<h4 style="margin:12px 8px 6px">Ara zamanlar (mesafe işaretleri)</h4><table><thead><tr><th>Bölüm</th><th>Süre<br><span class="muted">s</span></th><th>Toplam<br><span class="muted">s</span></th><th>Hız<br><span class="muted">m/s</span></th><th>El girişi</th><th>Döngü</th><th>Frekans<br><span class="muted">döngü/dk</span></th><th>Kulaç uz.<br><span class="muted">m</span></th></tr></thead><tbody>${A.splits.map(x => `<tr data-f="${x.f0}"><td>${fmtNum(x.m0, 0)}–${fmtNum(x.m1, 0)} m</td><td>${fmtNum(x.t, 2)}</td><td>${fmtNum(x.cum, 2)}</td><td>${fmtNum(x.v, 2)}</td><td>${x.strokes}</td><td>${fmtNum(x.cycles, 1)}</td><td>${fmtNum(x.rate, 1)}</td><td>${fmtNum(x.sl, 2)}</td></tr>`).join('')}</tbody></table>` : ''}${A.cyc.length ? '' : '<div class="empty small">Döngü için aynı kolda en az iki “Giriş” (1) işareti gerekir.</div>'}`;
   };
   body.addEventListener('change', run);
   body.addEventListener('click', async e => {
@@ -552,7 +585,7 @@ function swimGroups(app, pl, mode, filt) {
     const d = p.drawings.find(x => x.type === 'stroke' && (x.events || []).length);
     if (!d) return null;
     const A = swimAnalysis(p, d, swimHipSource(p), filt);
-    return { label, pl: p, d, A, cyc: A.cyc.filter(filter || (() => true)) };
+    return { label, pl: p, d, A, cyc: A.cyc.filter(c => !c.skip).filter(filter || (() => true)) };
   };
   if (mode === 'videos') {
     app.players.filter(p => p.loaded).forEach((p, i) => { const g = mk(p, `${i + 1}. video · ${baseName(p.file.name)}`); if (g) groups.push(g); });
@@ -579,18 +612,18 @@ function swimGroupMetrics(g) {
     ivv: meanOf(c.map(x => x.ivv)), dur: meanOf(c.map(x => x.dur)), kicks: meanOf(c.map(x => x.kicks)), breaths: meanOf(c.map(x => x.breaths)),
     n: c.length,
   };
-  SWIM_SEGMENTS.forEach(([nm], i) => { m['ph' + i] = meanOf(c.map(x => (x.phases[i] / x.dur) * 100)); });
+  g.A.segs.forEach(([nm], i) => { m['ph' + i] = meanOf(c.map(x => (x.phases[i] / x.dur) * 100)); });
   for (const [nm] of [...SW_ANGLES, ...SW_REFS]) {
     for (const k of ['mean', 'min', 'max', 'pull', 'push', 'catch']) m[`a:${nm}:${k}`] = meanOf(c.map(x => (x.ang && x.ang[nm] ? x.ang[nm][k] : NaN)));
   }
   void fps;
   return m;
 }
-function swimMetricRows(unit) {
+function swimMetricRows(unit, segs = SWIM_SEGMENTS) {
   const rows = [
     ['v', 'Ortalama hız', `${unit}/s`, 2], ['rate', 'Kulaç frekansı', 'döngü/dk', 1], ['sl', 'Kulaç uzunluğu', unit, 2],
     ['si', 'Kulaç indeksi', `${unit}²/s`, 2], ['ivv', 'Döngü içi hız değişimi (IVV)', '%', 1], ['dur', 'Döngü süresi', 's', 2],
-    ...SWIM_SEGMENTS.map(([nm], i) => ['ph' + i, `${nm} evresi`, '% döngü', 1]),
+    ...segs.map(([nm], i) => ['ph' + i, `${nm} evresi`, '% döngü', 1]),
     ['kicks', 'Döngü başına bacak vuruşu', '', 1], ['breaths', 'Döngü başına nefes', '', 2],
   ];
   for (const [nm] of SW_ANGLES) rows.push([`a:${nm}:catch`, `${nm} açısı – kavramada`, '°', 0], [`a:${nm}:pull`, `${nm} açısı – çekişte`, '°', 0], [`a:${nm}:push`, `${nm} açısı – itişte`, '°', 0], [`a:${nm}:min`, `${nm} açısı – en küçük`, '°', 0], [`a:${nm}:max`, `${nm} açısı – en büyük`, '°', 0]);
@@ -626,10 +659,21 @@ function swimInterpret(groups, ms, unit) {
   const dsi = pctCh(A.si, B.si);
   if (isFinite(dsi) && Math.abs(dsi) > 3) out.push(`<b>Kulaç indeksi</b> ${sgn(dsi)}${f1(dsi)}% değişti (${f1(A.si, 2)} → ${f1(B.si, 2)}). Kulaç indeksi yüzme verimliliğinin göstergesidir; ${dsi < 0 ? 'azalması tekniğin/verimliliğin bozulduğunu düşündürür.' : 'artması verimliliğin iyileştiğini gösterir.'}`);
   if (isFinite(A.ivv) && isFinite(B.ivv) && Math.abs(B.ivv - A.ivv) > 1.5) out.push(`<b>Döngü içi hız dalgalanması (IVV)</b> %${f1(A.ivv)} → %${f1(B.ivv)}. ${B.ivv > A.ivv ? 'Artış, itici evreler arasında daha fazla hız kaybı olduğunu gösterir: kavrama gecikmesi, kollar arası koordinasyonun bozulması veya gövdenin daha fazla direnç oluşturması olası nedenler.' : 'Azalma daha akıcı ve sürekli bir itiş anlamına gelir.'}`);
-  SWIM_SEGMENTS.forEach(([nm], i) => {
+  const WHY = {
+    'Giriş–uzanma': [ 'Elin girişten sonra kavramaya geçmesi gecikmiş (daha uzun süzülme / gecikmiş kavrama).', 'Kavramaya daha hızlı geçilmiş.' ],
+    'Çekiş': [ '', 'Çekiş evresi kısalmış — itici evre kısaldıysa her kulaçta üretilen itme azalmış olabilir.' ],
+    'İtiş': [ 'İtiş evresi uzamış.', 'İtiş evresi kısalmış — kulacın sonu “kesilmiş” olabilir (yorgunlukta sık görülür).' ],
+    'Toparlanma': [ 'Toparlanma evresi uzamış: kolun sudan çıkıp tekrar girmesi daha uzun sürüyor, tempo düşüşüyle uyumlu.', '' ],
+    'Süzülme': [ 'Süzülme uzamış: tempo düşmüş. Süzülmede hız hızla azalıyorsa (yetersiz bacak itişi, kötü vücut hizası) bu yavaşlamaya katkı yapar.', 'Süzülme kısalmış: sporcu bacak itişinden gelen hızı kullanmadan bir sonraki çekişe erken geçiyor — yorgunlukta tempoyu artırarak hızı koruma çabasıyla uyumlu; kulaç uzunluğunu düşürür.' ],
+    'Kol çekişi': [ 'Kol çekişi uzamış: kollar daha yavaş çekiyor (güç kaybı) ya da daha geniş/uzun bir çekiş yapılıyor.', 'Kol çekişi kısalmış: çekiş “kesilmiş” veya daha dar yapılıyor olabilir; kol itişinden gelen ilerleme azalabilir.' ],
+    'Kol toparlanma': [ 'Kol toparlanması uzamış: eller göğüsten öne daha yavaş uzanıyor; bu sürede vücut önden direnç oluşturur.', '' ],
+    'Bacak toparlanma': [ 'Bacak toparlanması uzamış: dizlerin/topukların öne gelmesi daha yavaş; bu evrede direnç artar ve hız düşer.', 'Bacak toparlanması hızlanmış.' ],
+    'Bacak itişi': [ 'Bacak itişi evresi uzamış.', 'Bacak itişi kısalmış — itişin tamamlanmadan süzülmeye/çekişe geçiliyor olabilir.' ],
+  };
+  (groups[0].A.segs || SWIM_SEGMENTS).forEach(([nm], i) => {
     const a = A['ph' + i], b = B['ph' + i];
     if (isFinite(a) && isFinite(b) && Math.abs(b - a) >= 3) {
-      const why = { 0: b > a ? 'Elin girişten sonra kavramaya geçmesi gecikmiş (daha uzun süzülme / gecikmiş kavrama).' : 'Kavramaya daha hızlı geçilmiş.', 1: '', 2: b < a ? 'Çekiş evresi kısalmış — itici evre kısaldıysa her kulaçta üretilen itme azalmış olabilir.' : '', 3: b < a ? 'İtiş evresi kısalmış — kulacın sonu “kesilmiş” olabilir (yorgunlukta sık görülür).' : 'İtiş evresi uzamış.', 4: b > a ? 'Toparlanma evresi uzamış: kolun sudan çıkıp tekrar girmesi daha uzun sürüyor, tempo düşüşüyle uyumlu.' : '' }[i];
+      const why = (WHY[nm] || ['', ''])[b > a ? 0 : 1];
       out.push(`<b>${nm} evresi</b> döngünün %${f1(a, 0)}'inden %${f1(b, 0)}'ine ${b > a ? 'uzadı' : 'kısaldı'}. ${why}`);
     }
   });
@@ -670,9 +714,9 @@ function openSwimCompare(app, pl) {
     const filt = { on: $s('.c-filt').checked, fc: app.settings.filterFc || 6 };
     const groups = swimGroups(app, pl, $s('.c-mode').value, filt);
     if (!groups.length) { $s('.cmp-table').innerHTML = '<div class="empty">Kulaç olayı bulunamadı. Önce kulaç işaretleyiciyle (X) en az iki “Giriş” (1) işaretle.</div>'; $s('.cmp-text').innerHTML = ''; return; }
-    const unit = groups[0].pl.unit();
+    const unit = groups[0].A.unit;
     const ms = groups.map(swimGroupMetrics);
-    let rows = swimMetricRows(unit).filter(([k]) => ms.some(m => isFinite(m[k])));
+    let rows = swimMetricRows(unit, groups[0].A.segs).filter(([k]) => ms.some(m => isFinite(m[k])));
     if (!$s('.c-ang').checked) rows = rows.filter(([k]) => !k.startsWith('a:'));
     const two = groups.length >= 2;
     $s('.cmp-table').innerHTML = `<table><thead><tr><th style="text-align:left">Ölçüt</th>${groups.map(g => `<th>${escapeHtml(g.label)}</th>`).join('')}${two ? '<th>Değişim</th>' : ''}</tr></thead><tbody>

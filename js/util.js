@@ -295,7 +295,7 @@ async function detectMp4Info(file) {
       const b = p + hdr;
       if (type === 'trak') { const t = {}; tracks.push(t); walk(v, b, p + size, t); }
       else if (['mdia', 'minf', 'stbl', 'edts'].includes(type)) walk(v, b, p + size, ctx);
-      else if (ctx && type === 'hdlr') ctx.handler = str4(v, b + 8);
+      else if (ctx && type === 'hdlr' && !ctx.handler) ctx.handler = str4(v, b + 8); // minf içindeki veri işleyicisi (alis) video etiketini ezmesin
       else if (ctx && type === 'mdhd') {
         const ver = v.getUint8(b);
         ctx.timescale = ver === 1 ? v.getUint32(b + 20) : v.getUint32(b + 12);
