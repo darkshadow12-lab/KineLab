@@ -78,3 +78,17 @@ Kamera yüzücüyü izliyorsa: Kulaç işaretleyicide (X) başın bilinen iki no
 
 ## Kulaç taramasında bölge seçimi
 Otomatik kulaç taraması (Analiz ▸ Otomatik kulaç frekansı) artık başlamadan önce bir bölge seçtirir (önizleme + sol/sağ/üst/alt yüzde). Çok kameralı, yan panelli veya yazı bindirmeli videolarda yalnız yüzücünün göründüğü bölgeyi seç; tüm kadraj için 0/0/100/100. Seçilen bölge projeyle saklanır.
+
+## Güvenilirlik ve uyum analizi (ICC, Bland-Altman)
+Analiz ▸ Güvenilirlik ve uyum analizi… Excel'den iki veya daha fazla sütunu yapıştır. Her satır bir denek ya da deneme, her sütun bir ölçüm olmalı: ölçüm 1 / ölçüm 2, gözlemci A / gözlemci B ya da KineLab / referans. Ondalık virgül ve başlık satırı kabul edilir. Sonuçlar:
+- ICC(1,1), ICC(2,1), ICC(3,1), ICC(2,k), %95 güven aralığı ve yorum (zayıf/orta/iyi/mükemmel)
+- SEM, MDC95, SWC, sistematik fark testi
+- İki sütunda ayrıca: Bland-Altman grafiği (yanlılık, uyum sınırları ve güven aralıkları), orantılı yanlılık, Pearson r, Lin CCC, tipik hata, RMSE
+
+"CSV olarak kaydet" tablo ile veriyi birlikte kaydeder. Formüller ve kaynaklar METHODS.md'de.
+
+## Ölçüm belirsizliği hesaplayıcı
+Analiz ▸ Ölçüm belirsizliği hesaplayıcı… fps, işaretleme hatası (kare ve piksel), ölçek ve kamera uzaklığından şunların ±1 SD ve ±%95 belirsizliğini verir: süre, mesafe, hız, kulaç frekansı, açı, eğim, ölçek ve düzlem dışı hata. Açık videonun fps'i ve çizgi kalibrasyonu otomatik dolar. Raporlarda "± hata payı" yazmak için kullan.
+
+## Doğrulama
+KineLab'in ölçümleri, Kinovea için yayımlanmış altı doğrulama çalışmasının protokolleriyle sınandı. Bunlardan biri Kinovea'nın gerçek açık verisiyle yapıldı. Sonuçlar ve sınırlılıklar VALIDATION.md'de, yöntemler METHODS.md'de. Testleri çalıştırmak için `node tests/run.js` kullan.

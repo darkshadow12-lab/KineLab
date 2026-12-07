@@ -6,8 +6,11 @@ function load() {
   vm.createContext(ctx);
   const js = f => fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8');
   vm.runInContext(js('util.js') + ';this.U={butterworth,derivative,homography,applyH,solveLinear,xlsxBlob,csvBlob,zipBlob,crc32,fmtTime,fmtNum,snapFps,Track,segDist,polyDist,pointInPoly,colName,xmlEsc,escapeHtml,clamp,dist}', ctx);
+  vm.runInContext(js('tools.js') + ';this.T={angleBetween,refAngle,swimIncl}', ctx);
+  vm.runInContext(js('player.js') + ';this.Player=Player', ctx);
   vm.runInContext(js('analysis.js') + ';this.A={raceSummary,raceSheets,autoRate,autoStrokeWindows,meanOf,sdOf,ropeShift,ropeSplits}', ctx);
-  return { U: ctx.U, A: ctx.A };
+  vm.runInContext(js('validation.js') + ';this.V={lgammaV,betaInc,fCdf,fInv,tInv,tP2,normInv,linFit,pairRows,iccAll,iccLabel,blandAltman,agreement,reliability,uncTime,uncScaleRel,uncDistance,uncSpeed,uncRate,uncAngle,uncIncl,uncOutOfPlane,uncHomographyMC,residualAnalysis,homographyLS,simCamera,seededRng,gaussRng,parseColumns,reliabilityRows}', ctx);
+  return { U: ctx.U, A: ctx.A, T: ctx.T, V: ctx.V, Player: ctx.Player };
 }
 function blobBytes(b) {
   const fl = x => x instanceof FakeBlob ? x.parts.flatMap(fl) : [Buffer.from(x.buffer ? new Uint8Array(x.buffer, x.byteOffset, x.byteLength) : x)];
