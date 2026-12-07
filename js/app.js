@@ -246,6 +246,7 @@ class App {
         ['Yüzme analizi (kulaç, hız, fazlar)…', '', () => openSwim(this, this.active)],
         ['Yüzme karşılaştırma (bölüm / iki video)…', '', () => openSwimCompare(this, this.active)],
         ['Otomatik kulaç frekansı (tarama)…', '', () => this.needVideo() && openAutoStroke(this, this.active)],
+        ['Hareketli kamerada 5 m ara zamanları (ip kayması)…', '', () => this.needVideo() && openRopeSplits(this, this.active)],
         ['Kalibrasyon…', '', () => this.showTab('calib')],
         ['Koordinat orijinini ayarla', '', () => this.startOrigin()],
         ['Eksenleri göster / gizle', '', () => { const c = this.active.calib; c.showAxes = !c.showAxes; this.active.changed(); this.refreshCalib(); }],

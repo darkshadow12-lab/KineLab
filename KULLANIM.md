@@ -72,3 +72,9 @@ AVI, WMV, MPG gibi eski biçimleri önce **QuickTime Player ▸ Dosya ▸ Dışa
 - Kare hızı MP4/MOV dosyasının içinden okunur. Yavaşlatılmış (slow‑motion) videolarda gerçek çekim hızını (ör. 240) **Video ▸ Çekim kare hızı**'na gir; tüm süre/hız değerleri gerçek zamana göre hesaplanır.
 - Video dışa aktarma gerçek zamanlı kayıttır: kayıt bitene kadar pencereyi ön planda tut. Çıktı Chrome/Safari'de MP4 olur.
 - Kinovea'nın canlı kamera ile kayıt (Capture) ekranı ve lens bozulması düzeltmesi bu sürümde yok.
+
+## Hareketli kamerada 5 m ara zamanları (ip kayması)
+Kamera yüzücüyü izliyorsa: Kulaç işaretleyicide (X) başın bilinen iki noktayı (ör. kırmızı ip bölgesinin sınırı = 5 m ve 45 m) geçtiği karelere mesafe işareti (9) koy. Analiz ▸ Hareketli kamerada 5 m ara zamanları… ▸ kulvar ipinin göründüğü bandı seç ▸ Ölç. Sonuç: 5 m bölüm süreleri, hız grafiği, ölçek ve kalite. "5 m işaretlerini ekle" ile işaretler Yarış özeti tablosuna aktarılır. Hata payı: geçiş ≈ ±0,15 s, bölüm hızı ≈ ±0,1–0,15 m/s; ipe uzaklık sabit olmalı. Üçüncü bir bilinen nokta işaretlersen ölçek doğrulanır.
+
+## Kulaç taramasında bölge seçimi
+Otomatik kulaç taraması (Analiz ▸ Otomatik kulaç frekansı) artık başlamadan önce bir bölge seçtirir (önizleme + sol/sağ/üst/alt yüzde). Çok kameralı, yan panelli veya yazı bindirmeli videolarda yalnız yüzücünün göründüğü bölgeyi seç; tüm kadraj için 0/0/100/100. Seçilen bölge projeyle saklanır.

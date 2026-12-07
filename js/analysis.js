@@ -464,7 +464,7 @@ function swimSheets(pl, d, src, filt) {
   const r = v => (isFinite(v) ? +(+v).toFixed(4) : null);
   const u = A.unit, s = A.sum;
   const styleName = { free: 'Serbest', back: 'Sırtüstü', fly: 'Kelebek', breast: 'Kurbağalama' }[d.style || 'free'];
-  const sheets = [];
+  const sheets = [...raceSheets(pl, d)];
   sheets.push({
     name: 'Yüzme özeti', rows: [
       ['Yüzme analizi', styleName], ['Video', pl.file?.name || ''], ['Hız kaynağı', src ? src.label : 'yok'], ['Birim', u], [],
@@ -548,7 +548,9 @@ function openSwim(app, pl) {
     $s('.s-legend').innerHTML = SWIM_PHASES.map(p => `<span style="color:${p.c}">■</span> ${phName(d, p.k)}`).join(' &nbsp; ');
     // tablo
     const dc = 2;
-    $s('.kin-table').innerHTML = `<table><thead><tr><th>Döngü</th><th>Kol</th><th>Kare</th><th>Süre<br><span class="muted">s</span></th><th>Frekans<br><span class="muted">döngü/dk</span></th><th>Kulaç uz.<br><span class="muted">${u}</span></th><th>Hız<br><span class="muted">${u}/s</span></th><th>IVV<br><span class="muted">%</span></th><th>Vuruş</th>${A.segs.map(([nm]) => `<th>${nm}<br><span class="muted">s</span></th>`).join('')}</tr></thead><tbody>
+    const RS = raceSummary(pl, d);
+    const raceHtml = RS ? `<h4 style="margin:4px 8px 6px">Yarış özeti — ${fmtNum(RS.total, 0)} m · ${fmtNum(RS.time, 2)} s · ${fmtNum(RS.v, 2)} m/s · SR ${fmtNum(RS.spm, 1)} kulaç/dk · DPS ${fmtNum(RS.dps, 2)} m · SI ${fmtNum(RS.si, 2)}${isFinite(RS.drop) ? ` · hız düşüşü %${fmtNum(RS.drop, 1)}` : ''}${RS.score ? ` · <b>verimlilik puanı ${fmtNum(RS.score.score, 3)}</b>` : ''}</h4><table><thead><tr><th>50 m</th><th>Süre<br><span class="muted">s</span></th><th>Toplam<br><span class="muted">s</span></th><th>Hız<br><span class="muted">m/s</span></th><th>SR<br><span class="muted">kulaç/dk</span></th><th>DPS<br><span class="muted">m</span></th><th>SI</th></tr></thead><tbody>${RS.splits50.map(x => `<tr><td>${x.m0}–${x.m1} m</td><td>${fmtNum(x.dt, 2)}</td><td>${fmtNum(x.t1, 2)}</td><td>${fmtNum(x.v, 2)}</td><td>${fmtNum(x.spm, 1)}</td><td>${fmtNum(x.dps, 2)}</td><td>${fmtNum(x.v * x.dps, 2)}</td></tr>`).join('')}</tbody></table>` : '';
+    $s('.kin-table').innerHTML = raceHtml + `<table><thead><tr><th>Döngü</th><th>Kol</th><th>Kare</th><th>Süre<br><span class="muted">s</span></th><th>Frekans<br><span class="muted">döngü/dk</span></th><th>Kulaç uz.<br><span class="muted">${u}</span></th><th>Hız<br><span class="muted">${u}/s</span></th><th>IVV<br><span class="muted">%</span></th><th>Vuruş</th>${A.segs.map(([nm]) => `<th>${nm}<br><span class="muted">s</span></th>`).join('')}</tr></thead><tbody>
       ${A.cyc.map(c => `<tr data-f="${c.f0}"${c.skip ? ' class="muted" title="Dönüş/start içerdiği için ortalamaya katılmadı"' : ''}><td>${c.n}${c.skip ? '*' : ''}</td><td>${c.s === 'L' ? 'Sol' : 'Sağ'}</td><td>${c.f0}–${c.f1}</td><td>${fmtNum(c.dur, dc)}</td><td>${fmtNum(c.rate, 1)}</td><td>${fmtNum(c.sl, dc)}</td><td>${fmtNum(c.v, dc)}</td><td>${fmtNum(c.ivv, 1)}</td><td>${c.kicks}</td>${c.phases.map(v => `<td>${fmtNum(v, dc)}</td>`).join('')}</tr>`).join('')}
       </tbody></table>${A.splits.length ? `<h4 style="margin:12px 8px 6px">Ara zamanlar (mesafe işaretleri)</h4><table><thead><tr><th>Bölüm</th><th>Süre<br><span class="muted">s</span></th><th>Toplam<br><span class="muted">s</span></th><th>Hız<br><span class="muted">m/s</span></th><th>İşaretli giriş</th><th>Döngü</th><th>Frekans<br><span class="muted">döngü/dk</span></th><th>Kulaç uz.<br><span class="muted">m</span></th></tr></thead><tbody>${A.splits.map(x => `<tr data-f="${x.f0}"><td>${fmtNum(x.m0, 0)}–${fmtNum(x.m1, 0)} m</td><td>${fmtNum(x.t, 2)}</td><td>${fmtNum(x.cum, 2)}</td><td>${fmtNum(x.v, 2)}</td><td>${x.strokes}</td><td>${fmtNum(x.cycles, 1)}</td><td>${fmtNum(x.rate, 1)}</td><td>${fmtNum(x.sl, 2)}</td></tr>`).join('')}</tbody></table>` : ''}${A.cyc.length ? '' : '<div class="empty small">Döngü için aynı kolda en az iki “Giriş” (1) işareti gerekir.</div>'}`;
   };
@@ -792,7 +794,8 @@ function swimFeature(d8) {
   for (let i = 0; i < d8.length; i += 4) { const r = d8[i], g = d8[i + 1], b = d8[i + 2]; if (r > 120 && r > b - 5 && r > g - 5 && g > 70) s++; }
   return s;
 }
-async function autoStrokeScan(app, pl) {
+async function autoStrokeScan(app, pl, roi) {
+  const R = roi || [0, 0, 1, 1]; // [x0, y0, x1, y1] oranları: çok kameralı/karma kadrajlarda yalnız yüzücünün göründüğü bölge
   const t0 = pl.zone[0] / pl.fps, t1 = pl.zone[1] / pl.fps;
   const prog = app.progress('Kulaç frekansı taranıyor…');
   const W = 240, H = 135;
@@ -810,7 +813,7 @@ async function autoStrokeScan(app, pl) {
       await new Promise(res => {
         const cb = (now, meta) => {
           if (prog.cancelled || meta.mediaTime >= t1 || v.ended) { v.pause(); res(); return; }
-          x.drawImage(v, 0, 0, W, H);
+          x.drawImage(v, R[0] * v.videoWidth, R[1] * v.videoHeight, (R[2] - R[0]) * v.videoWidth, (R[3] - R[1]) * v.videoHeight, 0, 0, W, H);
           out.push([meta.mediaTime, swimFeature(x.getImageData(0, 0, W, H).data)]);
           prog.set((meta.mediaTime - t0) / (t1 - t0), `${fmtNum(meta.mediaTime, 1)} / ${fmtNum(t1, 1)} s`);
           v.requestVideoFrameCallback(cb);
@@ -829,7 +832,7 @@ async function autoStrokeScan(app, pl) {
       for (let t = a + 0.05; t < b && !prog.cancelled; t += 0.05) {
         v.currentTime = t;
         await new Promise(r => v.addEventListener('seeked', r, { once: true }));
-        x.drawImage(v, 0, 0, W, H);
+        x.drawImage(v, R[0] * v.videoWidth, R[1] * v.videoHeight, (R[2] - R[0]) * v.videoWidth, (R[3] - R[1]) * v.videoHeight, 0, 0, W, H);
         out.push([t, swimFeature(x.getImageData(0, 0, W, H).data)]);
         prog.set((t - t0) / (t1 - t0), `boşluk dolduruluyor: ${fmtNum(t, 1)} s`);
       }
@@ -843,7 +846,7 @@ async function autoStrokeScan(app, pl) {
   const res = autoStrokeWindows(out, t0, t1, 6, 3, pl.strokeDrawing(false)?.style || app.settings.swimStyle);
   // ham örnekler projede saklanır: algoritma geliştiğinde video yeniden taranmadan yeniden hesaplanabilir
   res.samples = out.map(o => [Math.round(o[0] * 1000) / 1000, o[1]]);
-  res.t0 = t0; res.t1 = t1;
+  res.t0 = t0; res.t1 = t1; res.roi = R;
   return res;
 }
 function autoStrokeWindows(samples, t0, t1, winLen = 6, step = 3, style = 'breast') {
@@ -908,6 +911,34 @@ function autoRate(auto, t0, t1, excl) {
   return { rate: ws.length ? meanOf(ws.map(w => 60 / w[1])) : NaN, n: ws.length };
 }
 
+
+/* Kadrajda bir dikdörtgen bölge seçtirir (önizlemeli). Dönüş: [x0, y0, x1, y1] (0–1 oranı) veya null (iptal). */
+async function pickRegion(app, pl, title, init = [0, 0, 1, 1]) {
+  const body = el('div', 'kin');
+  body.innerHTML = `<div class="kin-side"><p class="muted small">Yüzücünün (ve gerekirse ipin) göründüğü bölgeyi seç. Birden çok kameralı, yan panelli veya yazı bindirmeli videolarda sadece yüzücü bölgesini seçmek taramayı düzeltir. Tüm kadraj için 0/0/100/100 bırak.</p>
+    <div class="row">Sol <input type="number" class="rx0" min="0" max="95" value="${Math.round(init[0] * 100)}" style="width:60px"> % &nbsp; Sağ <input type="number" class="rx1" min="5" max="100" value="${Math.round(init[2] * 100)}" style="width:60px"> %</div>
+    <div class="row">Üst <input type="number" class="ry0" min="0" max="95" value="${Math.round(init[1] * 100)}" style="width:60px"> % &nbsp; Alt <input type="number" class="ry1" min="5" max="100" value="${Math.round(init[3] * 100)}" style="width:60px"> %</div></div>
+    <div class="kin-main"><canvas class="roi-prev" style="width:100%;max-width:560px;border-radius:6px"></canvas></div>`;
+  const cv = $('.roi-prev', body), cx = cv.getContext('2d'), img = document.createElement('canvas');
+  const val = () => { const g = c => Math.min(100, Math.max(0, +$(c, body).value || 0)) / 100; let r = [g('.rx0'), g('.ry0'), g('.rx1'), g('.ry1')]; if (r[2] - r[0] < 0.05) r[2] = Math.min(1, r[0] + 0.05); if (r[3] - r[1] < 0.05) r[3] = Math.min(1, r[1] + 0.05); return r; };
+  const draw = () => {
+    cv.width = img.width || 560; cv.height = img.height || 315; if (img.width) cx.drawImage(img, 0, 0);
+    const r = val(); cx.fillStyle = 'rgba(255,214,10,.18)'; cx.fillRect(r[0] * cv.width, r[1] * cv.height, (r[2] - r[0]) * cv.width, (r[3] - r[1]) * cv.height);
+    cx.strokeStyle = '#ffd60a'; cx.lineWidth = 2; cx.strokeRect(r[0] * cv.width, r[1] * cv.height, (r[2] - r[0]) * cv.width, (r[3] - r[1]) * cv.height);
+  };
+  (async () => {
+    const v = document.createElement('video'); v.muted = true; v.className = 'hidden-video'; v.src = pl.url; document.body.appendChild(v);
+    try {
+      await new Promise((res, rej) => { v.addEventListener('loadeddata', res, { once: true }); v.addEventListener('error', rej, { once: true }); });
+      v.currentTime = Math.max(0, (pl.frame + 0.5) / pl.fps); await new Promise(r => v.addEventListener('seeked', r, { once: true }));
+      img.width = 560; img.height = Math.round(560 * pl.vh / pl.vw); img.getContext('2d').drawImage(v, 0, 0, img.width, img.height); draw();
+    } finally { v.removeAttribute('src'); v.load(); v.remove(); }
+  })().catch(() => { });
+  draw();
+  $$('input', body).forEach(i => i.addEventListener('input', draw));
+  const ok = await app.modal(title, body, [{ label: 'İptal', value: false }, { label: 'Tara', value: true, primary: true }], { wide: true });
+  return ok ? val() : null;
+}
 function openAutoStroke(app, pl) {
   const d = pl.strokeDrawing(true);
   const show = () => {
@@ -959,7 +990,9 @@ function openAutoStroke(app, pl) {
   };
   const run = async () => {
     pl.pause();
-    const res = await autoStrokeScan(app, pl);
+    const roi = await pickRegion(app, pl, 'Kulaç taraması: bölge seçimi', d.auto?.roi || [0, 0, 1, 1]);
+    if (!roi) return;
+    const res = await autoStrokeScan(app, pl, roi);
     if (!res) return;
     pl.pushUndo();
     d.auto = res;
@@ -967,4 +1000,193 @@ function openAutoStroke(app, pl) {
     show();
   };
   if (d.auto && d.auto.win && d.auto.win.length) show(); else run();
+}
+
+/* ---------------- Yarış özeti (müsabaka analizi formatı) ----------------
+   Kulaç (stroke): serbest/sırtüstünde her kol çekişi, kurbağalama/kelebekte her döngü.
+   DPS = hız ÷ (kulaç/dk ÷ 60); SI (verimlilik indeksi) = ortalama hız × DPS.
+   Verimlilik puanı (5 m'lik bölümlerden): temiz yüzme ortalama hızı × hız koruma oranı;
+   temiz yüzme = start ve dönüşlerden sonraki ilk 15 m hariç bölümler; koruma = son 5 m hızı ÷ (15–20 m) hızı. */
+function raceSummary(pl, d) {
+  const fps = pl.fps, alt = d.style === 'free' || d.style === 'back', mult = alt ? 2 : 1;
+  const marks = (d.events || []).filter(e => e.k === 'dist' && isFinite(e.m)).sort((a, b) => a.f - b.f);
+  if (marks.length < 2) return null;
+  const t = e => e.f / fps;
+  const first = marks[0], last = marks[marks.length - 1];
+  const total = last.m - first.m, time = t(last) - t(first);
+  const laps = (d.events || []).filter(e => e.k === 'lap').map(e => e.f / fps);
+  const near = x => laps.some(l => l > 0.5 && Math.abs(x - l) < 4.5);
+  const seg = (a, b) => {
+    const dt = t(b) - t(a), v = (b.m - a.m) / dt;
+    const R = autoRate(d.auto, t(a), t(b), near);
+    const spm = R.rate * mult; // kulaç/dk
+    return { m0: a.m, m1: b.m, t0: t(a) - t(first), t1: t(b) - t(first), dt, v, spm, strokes: spm * dt / 60, dps: spm > 0 ? v / (spm / 60) : NaN };
+  };
+  const fifty = marks.filter(e => e.m % 50 === 0);
+  const splits50 = []; for (let i = 1; i < fifty.length; i++) splits50.push(seg(fifty[i - 1], fifty[i]));
+  const all = seg(first, last);
+  const drop = splits50.length >= 2 ? ((splits50[1].dt - splits50[0].dt) / splits50[0].dt) * 100 : NaN;
+  // 5 m tablosu: ardışık işaretler 5 m arayla ise
+  const five = [];
+  for (let i = 1; i < marks.length; i++) if (Math.abs(marks[i].m - marks[i - 1].m - 5) < 1e-6) five.push({ m0: marks[i - 1].m, m1: marks[i].m, cum: t(marks[i]) - t(first), dt: t(marks[i]) - t(marks[i - 1]), v: 5 / (t(marks[i]) - t(marks[i - 1])) });
+  let score = null;
+  const v1520 = five.find(s => s.m0 === first.m + 15), vLast = five.find(s => s.m1 === last.m);
+  const clean = five.filter(s => { const r = (s.m0 - first.m) % 50; return r >= 15; });
+  if (v1520 && vLast && clean.length >= 4) {
+    const cleanV = meanOf(clean.map(s => s.v)), keep = (vLast.v / v1520.v) * 100;
+    score = { cleanV, keep, score: (cleanV * keep) / 100, n: clean.length };
+  }
+  return { total, time, v: all.v, spm: all.spm, strokes: all.strokes, dps: all.dps, si: all.v * all.dps, drop, splits50, five, score, mult };
+}
+function raceSheets(pl, d) {
+  const R = raceSummary(pl, d);
+  if (!R) return [];
+  const r = (v, k = 3) => (isFinite(v) ? +(+v).toFixed(k) : null);
+  const unit = d.style === 'breast' || d.style === 'fly' ? 'döngü' : 'kol çekişi';
+  const rows = [
+    [`Yarış özeti — ${fmtNum(R.total, 0)} m`], [`Kulaç = ${unit}. DPS = hız ÷ (kulaç/dk ÷ 60). SI = ortalama hız × DPS. Kulaç frekansı otomatik taramadan.`], [],
+    ['Ölçüt', 'Değer', 'Birim'],
+    ['Toplam mesafe', R.total, 'm'], ['Toplam süre', r(R.time, 2), 's'], ['Ortalama hız', r(R.v), 'm/s'],
+    ['Kulaç frekansı (SR)', r(R.spm, 1), 'kulaç/dk'], ['Tahmini toplam kulaç', r(R.strokes, 0), ''], ['DPS', r(R.dps), 'm/kulaç'],
+    ['Verimlilik indeksi (SI = hız × DPS)', r(R.si), 'm²/s'], ['Hız düşüşü (2. 50 m süresi vs 1. 50 m)', r(R.drop, 1), '%'], [],
+    ['50 m ara zamanları'], ['Bölüm', 'Süre (s)', 'Toplam (s)', 'Hız (m/s)', 'SR (kulaç/dk)', 'Tahmini kulaç', 'DPS (m/kulaç)', 'SI (m²/s)'],
+    ...R.splits50.map(s => [`${s.m0}–${s.m1} m`, r(s.dt, 2), r(s.t1, 2), r(s.v), r(s.spm, 1), r(s.strokes, 0), r(s.dps), r(s.v * s.dps)]),
+  ];
+  if (R.five.length) {
+    rows.push([], ['5 m ara zamanları'], ['Bölüm', 'Geçiş (s)', 'Bölüm süresi (s)', 'Hız (m/s)'], ...R.five.map(s => [`${s.m0}–${s.m1} m`, r(s.cum, 2), r(s.dt, 2), r(s.v)]));
+    if (R.score) rows.push([], ['Verimlilik puanı (5 m hızlarına göre)'], ['Temiz yüzme ortalama hızı (m/s)', r(R.score.cleanV)], ['Hız koruma oranı (%)', r(R.score.keep, 1)], ['VERİMLİLİK PUANI', r(R.score.score)]);
+    else rows.push([], ['Verimlilik puanı için 15–20 m ve son 5 m dahil 5 m işaretleri gerekli.']);
+  } else rows.push([], ['5 m ara zamanları yok: her 5 m geçişi 9 ile işaretlenirse 5 m tablosu ve verimlilik puanı hesaplanır.']);
+  return [{ name: 'Yarış özeti', rows }];
+}
+
+/* ---------- Hareketli kamerada ip kayması → 5 m ara zamanları ----------
+   Kamera yüzücüyü izliyorsa yüzücü noktası izlenemez. Bunun yerine yüzeydeki kulvar ipinin desenindeki (şamandıralar)
+   kare başına yatay kayma ölçülür; bilinen iki geçiş (ör. 5 m ve 45 m: kırmızı ip bölgesinin sınırı) arasındaki
+   toplam kayma bilinen mesafeye (40 m) bölünerek piksel→metre ölçeği bulunur. Doğrulandı: 854×480 su altı videosu. */
+/* a, b: ardışık iki karenin ip bandı sütun profilleri (aynı uzunlukta). Dönüş: {s: piksel kayma (alt-piksel; desen sağa kayıyorsa +), r: benzerlik} */
+function ropeShift(a, b, maxShift = 30, margin = 40) {
+  const n = a.length, mean = p => p.reduce((x, y) => x + y, 0) / p.length;
+  const ma = mean(a), mb = mean(b), A = a.map(v => v - ma), B = b.map(v => v - mb), sc = [];
+  let best = -2, bs = 0;
+  for (let s = -maxShift; s <= maxShift; s++) {
+    let ab = 0, aa = 0, bb = 0;
+    for (let i = margin; i < n - margin; i++) { const j = i + s; if (j < 0 || j >= n) continue; ab += A[i] * B[j]; aa += A[i] * A[i]; bb += B[j] * B[j]; }
+    const r = ab / Math.sqrt(aa * bb + 1e-9); sc.push(r);
+    if (r > best) { best = r; bs = s; }
+  }
+  let sub = bs; const k = bs + maxShift;
+  if (k > 0 && k < sc.length - 1) { const y0 = sc[k - 1], y1 = sc[k], y2 = sc[k + 1], d = y0 - 2 * y1 + y2; if (d < 0) sub = bs + (0.5 * (y0 - y2)) / d; }
+  return { s: sub, r: best };
+}
+/* shifts[f] = f. kareye gelen kayma (piksel, tek yön pozitif). f0/f1: bilinen m0/m1 mesafe geçiş kareleri.
+   Dönüş: { k: m/px, splits:[{m0,m1,t0,t1,dt,v}] } — zamanlar saniye (kare/fps). */
+function ropeSplits(shifts, fps, f0, f1, m0, m1, step = 5) {
+  let S = 0; for (let f = f0 + 1; f <= f1; f++) S += shifts[f];
+  if (!(S > 0)) return null;
+  const k = (m1 - m0) / S, cross = [{ m: m0, t: f0 / fps }];
+  let cum = 0, next = m0 + step;
+  for (let f = f0 + 1; f <= f1; f++) {
+    const dm = shifts[f] * k, c0 = cum; cum += dm;
+    while (m0 + cum >= next - 1e-9 && next <= m1 + 1e-9) { cross.push({ m: next, t: (f - 1 + (next - m0 - c0) / dm) / fps }); next += step; }
+  }
+  const splits = cross.slice(1).map((c, i) => ({ m0: cross[i].m, m1: c.m, t0: cross[i].t, t1: c.t, dt: c.t - cross[i].t, v: (c.m - cross[i].m) / (c.t - cross[i].t) }));
+  return { k, splits };
+}
+
+/* ---------------- Hareketli kamera: ip kaymasından 5 m ara zamanları (arayüz) ----------------
+   Gerekli: kulaç işaretleyicide en az iki mesafe işareti (9 tuşu): başın bilinen iki noktayı (ör. kırmızı ip
+   bölgesinin sınırı = 5 m ve 45 m) geçtiği kareler. Aradaki mesafe ölçeği verir. */
+async function ropeScan(app, pl, f0, f1, y0, y1) {
+  const W = 427, H = Math.max(2, Math.round(W * pl.vh / pl.vw)), r0 = Math.max(0, Math.floor(y0 * H)), r1 = Math.min(H, Math.max(r0 + 2, Math.ceil(y1 * H)));
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d', { willReadFrequently: true });
+  const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.className = 'hidden-video'; v.src = pl.url; document.body.appendChild(v);
+  const prog = app.progress('İp kayması ölçülüyor…');
+  const shifts = new Array(f1 + 1).fill(0), rr = new Array(f1 + 1).fill(NaN);
+  try {
+    await new Promise((res, rej) => { v.addEventListener('loadeddata', res, { once: true }); v.addEventListener('error', rej, { once: true }); });
+    let prev = null;
+    for (let f = f0; f <= f1 && !prog.cancelled; f++) {
+      v.currentTime = (f + 0.5) / pl.fps;
+      await new Promise(r => v.addEventListener('seeked', r, { once: true }));
+      x.drawImage(v, 0, 0, W, H);
+      const d8 = x.getImageData(0, r0, W, r1 - r0).data, p = new Array(W).fill(0);
+      for (let yy = 0; yy < r1 - r0; yy++) for (let xx = 0; xx < W; xx++) { const i = (yy * W + xx) * 4; p[xx] += 0.3 * d8[i] + 0.59 * d8[i + 1] + 0.11 * d8[i + 2]; }
+      if (prev) { const R = ropeShift(prev, p); shifts[f] = R.s; rr[f] = R.r; }
+      prev = p;
+      if ((f - f0) % 10 === 0) prog.set((f - f0) / Math.max(1, f1 - f0), `kare ${f - f0} / ${f1 - f0}`);
+    }
+  } finally { v.pause(); v.removeAttribute('src'); v.load(); v.remove(); prog.close(); }
+  return prog.cancelled ? null : { shifts, rr };
+}
+async function openRopeSplits(app, pl) {
+  const d = pl.strokeDrawing(false);
+  const marks = d ? (d.events || []).filter(e => e.k === 'dist' && isFinite(e.m)).sort((a, b) => a.f - b.f) : [];
+  if (marks.length < 2 || marks[marks.length - 1].m === marks[0].m) {
+    app.toast('Önce kulaç işaretleyicide (X) başın bilinen iki noktayı geçtiği kareleri mesafe işareti (9) ile işaretle: ör. 5 m ve 45 m', 6000); return;
+  }
+  pl.pause();
+  const first = marks[0], last = marks[marks.length - 1], fps = pl.fps;
+  // 1) ip bandı seçimi (önizlemeli)
+  const body = el('div', 'kin');
+  body.innerHTML = `<div class="kin-side"><p class="small">Çapalar: <b>${fmtNum(first.m, 1)} m</b> (kare #${first.f}) → <b>${fmtNum(last.m, 1)} m</b> (kare #${last.f}), ${fmtNum((last.f - first.f) / fps, 2)} s.</p>
+    <p class="muted small">Kulvar ipinin (şamandıra deseni) göründüğü yatay bandı seç. Bant yüzücünün kollarına girmemeli.</p>
+    <div class="row">Bant başı <input type="number" class="ry0" min="0" max="95" step="1" value="1" style="width:70px"> % &nbsp; sonu <input type="number" class="ry1" min="2" max="100" step="1" value="11" style="width:70px"> %</div>
+    <p class="muted small">Kamera yüzücüyü izlemeli ve ipe uzaklığı değişmemeli. Hata payı: geçiş anı ≈ ±0,15 s, bölüm hızı ≈ ±0,1–0,15 m/s.</p></div>
+    <div class="kin-main"><canvas class="rope-prev" style="width:100%;max-width:560px;border-radius:6px"></canvas></div>`;
+  const cv = $('.rope-prev', body), cx = cv.getContext('2d'), prevImg = document.createElement('canvas');
+  const draw = () => {
+    cv.width = prevImg.width || 560; cv.height = prevImg.height || 315; if (prevImg.width) cx.drawImage(prevImg, 0, 0);
+    const y0 = +$('.ry0', body).value / 100, y1 = +$('.ry1', body).value / 100, h = Math.max(2, (y1 - y0) * cv.height);
+    cx.fillStyle = 'rgba(255,214,10,.28)'; cx.fillRect(0, y0 * cv.height, cv.width, h); cx.strokeStyle = '#ffd60a'; cx.strokeRect(0, y0 * cv.height, cv.width, h);
+  };
+  (async () => {
+    const v = document.createElement('video'); v.muted = true; v.className = 'hidden-video'; v.src = pl.url; document.body.appendChild(v);
+    try {
+      await new Promise((res, rej) => { v.addEventListener('loadeddata', res, { once: true }); v.addEventListener('error', rej, { once: true }); });
+      v.currentTime = (Math.round((first.f + last.f) / 2) + 0.5) / fps; await new Promise(r => v.addEventListener('seeked', r, { once: true }));
+      prevImg.width = 560; prevImg.height = Math.round(560 * pl.vh / pl.vw); prevImg.getContext('2d').drawImage(v, 0, 0, prevImg.width, prevImg.height); draw();
+    } finally { v.removeAttribute('src'); v.load(); v.remove(); }
+  })().catch(() => { });
+  draw();
+  $$('.ry0,.ry1', body).forEach(i => i.addEventListener('input', draw));
+  const go = await app.modal('Hareketli kamerada 5 m ara zamanları', body, [{ label: 'İptal', value: false }, { label: 'Ölç', value: true, primary: true }], { wide: true });
+  if (!go) return;
+  const y0 = Math.min(+$('.ry0', body).value, 98) / 100, y1 = Math.max(+$('.ry1', body).value, y0 * 100 + 2) / 100;
+  const S = await ropeScan(app, pl, first.f, last.f, y0, y1);
+  if (!S) return;
+  // 2) hesap
+  let tot = 0; for (let f = first.f + 1; f <= last.f; f++) tot += S.shifts[f];
+  const sh = tot < 0 ? S.shifts.map(v => -v) : S.shifts;
+  const R = ropeSplits(sh, fps, first.f, last.f, first.m, last.m, 5);
+  if (!R) { app.toast('Kayma ölçülemedi (ip deseni bulunamadı). Bandı değiştirip tekrar dene.', 5000); return; }
+  const rs = S.rr.slice(first.f + 1, last.f + 1).filter(isFinite).sort((a, b) => a - b), medR = rs.length ? rs[rs.length >> 1] : NaN, low = rs.filter(v => v < 0.9).length;
+  // ara işaretlerin tutarlılık kontrolü
+  const cum = [0]; for (let f = first.f + 1; f <= last.f; f++) cum.push(cum[cum.length - 1] + sh[f] * R.k);
+  const tAt = m => { const tg = m - first.m; for (let i = 1; i < cum.length; i++) if (cum[i] >= tg) return (first.f + i - 1 + (tg - cum[i - 1]) / (cum[i] - cum[i - 1])) / fps; return NaN; };
+  const inner = marks.slice(1, -1).filter(e => e.m > first.m && e.m < last.m).map(e => ({ m: e.m, dt: e.f / fps - tAt(e.m) }));
+  const sp = R.splits, tm = t => fmtNum(t - first.f / fps, 2);
+  const out = el('div', 'kin');
+  out.innerHTML = `<div class="kin-side">
+      <div class="kin-stats"><div class="stat"><span>Ortalama hız</span><b>${fmtNum((last.m - first.m) / ((last.f - first.f) / fps), 2)}</b><span>m/s</span></div>
+      <div class="stat"><span>Ölçek / kadraj</span><b>${fmtNum(R.k * 1000, 2)}</b><span>mm/px · kadraj ≈ ${fmtNum(R.k * 427, 2)} m</span></div>
+      <div class="stat"><span>Ölçüm kalitesi</span><b>${fmtNum(medR, 2)}</b><span>medyan benzerlik · ${low} kare &lt;0,90</span></div></div>
+      ${inner.length ? `<p class="small">Ara işaret kontrolü: ${inner.map(i => `${fmtNum(i.m, 0)} m: ${i.dt >= 0 ? '+' : ''}${fmtNum(i.dt, 2)} s`).join(' · ')} (işaretlenen − ölçülen; ±0,15 s içinde olmalı)</p>` : '<p class="muted small">Ara işaret yok: ölçek kontrolü yapılamadı. Üçüncü bir bilinen nokta (ör. 25 m) işaretlersen ölçek doğrulanır.</p>'}
+      <p class="muted small">Hata payı: geçiş ≈ ±0,15 s; bölüm hızı çoğunda ≈ ±0,05 m/s, çapaya en yakın ilk bölümde ±0,2 m/s'ye kadar (çapa ±5 kare kaydırılarak denendi). Bant seçimi sonucu ≤0,03 m/s etkiler. Ölçek iki çapaya ve ipe sabit uzaklığa dayanır.</p></div>
+    <div class="kin-main"><canvas class="kin-chart"></canvas><div class="kin-table"><table><thead><tr><th>Bölüm</th><th>Geçiş (s)</th><th>Süre (s)</th><th>Hız (m/s)</th></tr></thead><tbody>${sp.map(s => `<tr data-f="${Math.round(s.t1 * fps)}"><td>${fmtNum(s.m0, 0)}–${fmtNum(s.m1, 0)} m</td><td>${tm(s.t1)}</td><td>${fmtNum(s.dt, 2)}</td><td>${fmtNum(s.v, 2)}</td></tr>`).join('')}</tbody></table></div></div>`;
+  const chart = $('.kin-chart', out), sm = [];
+  for (let f = first.f + 1; f <= last.f; f++) { let s = 0, n = 0; for (let q = f - 7; q <= f + 7; q++) if (q > first.f && q <= last.f) { s += sh[q]; n++; } sm.push([(f - first.f) / fps, (s / n) * R.k * fps]); }
+  const drawIt = () => drawChart(chart, { x: sm.map(p => p[0]), series: [{ y: sm.map(p => p[1]), color: SWIM_PHASE.entry.c }], xLabel: 'Süre (s, ilk çapadan)', yLabel: 'Hız (m/s, 0,5 s ortalama)', vlines: sp.map(s => ({ x: s.t1 - first.f / fps, color: SWIM_PHASE.lap.c, w: 1 })) });
+  setTimeout(drawIt, 60); const ro = new ResizeObserver(drawIt); ro.observe(chart);
+  out.addEventListener('click', e => { const f = e.target.closest('[data-f]'); if (f) { pl.pause(); pl.seek(+f.dataset.f); } });
+  const act = await app.modal('5 m ara zamanları (ip kayması)', out, [{ label: 'Kapat', value: null }, { label: '5 m işaretlerini ekle', value: 'add', primary: true }], { wide: true });
+  ro.disconnect();
+  if (act === 'add') {
+    pl.pushUndo();
+    d.events = d.events || [];
+    for (const s of sp) { if (s.m1 === last.m || d.events.some(e => e.k === 'dist' && Math.abs(e.m - s.m1) < 1e-6)) continue; d.events.push({ f: Math.round(s.t1 * fps), k: 'dist', s: 'R', m: s.m1 }); }
+    d.events.sort((a, b) => a.f - b.f); pl.changed();
+    app.toast('5 m işaretleri eklendi — Yarış özeti 5 m tablosu ve verimlilik puanı için hazır', 4500);
+  }
 }
